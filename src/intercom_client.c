@@ -557,16 +557,10 @@ void intercom_reinit(void *d) {
 	if (ctx->fd < 0)
 		exit_error("creating socket for intercom on node-IP");
 
-	struct sockaddr_in6 server_addr = {
-	    .sin6_family = AF_INET6,
-	    .sin6_port = htons(ctx->port),
-	};
-
-	server_addr.sin6_addr = ctx->serverip;
-	if (connect(ctx->fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) < 0) {
-		log_error("connect socket to serverIP %s failed: %s\n", print_ip(&server_addr.sin6_addr), strerror(errno));
-		exit(EXIT_FAILURE);
-	}
+	// no connect(): sends go through explicit sendto(), and a connected socket
+	// would drop replies whose source differs from the peer (e.g. server name
+	// resolving to a loopback alias like 127.0.1.1, from which the kernel never
+	// sources; it answers from 127.0.0.1).
 	intercom_hello(ctx, &ctx->serverip, ctx->port);
 }
 
