@@ -1,18 +1,10 @@
 FROM debian:13.2-slim
 
-# ENV BUILD_DEPS $(perl -ne 'next if /^#/; $p=(s/^Build-Depends:\s*/ / or (/^ / and $p)); s/,|\n|\([^\)]+\)//mg; print if $p' < debian/control)
-ENV BUILD_DEPS alsa-utils \
-               cmake  \
-               debhelper \
-               gcc \
-               git \
-               libasound2-dev \
-               libjson-c-dev \
-               libopus-dev \
-               librubberband-dev \
-               libsoxr-dev
-
-RUN apt-get update && apt-get install -y $BUILD_DEPS devscripts
+# Build-Depends are derived from debian/control so the build image and the
+# debian package never disagree about dependencies
+COPY debian/control /tmp/control
+RUN apt-get update && \
+    BUILD_DEPS="$(perl -ne 'next if /^#/; $p=(s/^Build-Depends:\s*/ / or (/^ / and $p)); s/,|\n|\([^\)]+\)//mg; print if $p' < /tmp/control)" && \
+    apt-get install -y $BUILD_DEPS devscripts
 
 CMD ['make']
-
