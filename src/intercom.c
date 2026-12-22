@@ -23,6 +23,8 @@ int assemble_header(intercom_packet_hdr *hdr, uint8_t type, uint32_t *nonce, uin
 	return sizeof(intercom_packet_hdr);
 }
 
+int tlv_get_length(uint8_t *packet) { return packet[1]; }
+
 bool intercom_send_packet_unicast(intercom_ctx *ctx, const struct in6_addr *recipient, uint8_t *packet, ssize_t packet_len, int port) {
 	struct sockaddr_in6 addr = (struct sockaddr_in6){.sin6_family = AF_INET6, .sin6_port = htons(port), .sin6_addr = *recipient};
 

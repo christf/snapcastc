@@ -14,8 +14,6 @@ struct intercom_task {
 
 bool intercom_hello(intercom_ctx *ctx, const struct in6_addr *recipient, const int port);
 
-int tlv_get_length(uint8_t *packet);
-
 void intercom_reinit(void *ctx);
 void intercom_init(intercom_ctx *ctx);
 void intercom_uninit(intercom_ctx *ctx);

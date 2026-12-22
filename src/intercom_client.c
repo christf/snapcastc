@@ -287,8 +287,6 @@ bool remove_request(uint32_t nonce) {
 	return false;
 }
 
-int tlv_get_length(uint8_t *packet) { return packet[1]; }
-
 void free_intercom_task(void *d) {
 	struct intercom_task *data = d;
 	free(data->packet);
