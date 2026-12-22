@@ -172,6 +172,12 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 	while (currentoffset < packet_len) {
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
+		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
+		    packetpointer[1] > packet_len - currentoffset || (type == HELLO && packetpointer[1] < sizeof(tlv_hello)) ||
+		    (type == REQUEST && packetpointer[1] < sizeof(tlv_request))) {
+			log_error("dropping malformed client operation segment at offset %d\n", currentoffset);
+			break;
+		}
 		log_debug("offset: %i %p %p\n", currentoffset, packet, packetpointer);
 		switch (type) {
 			case HELLO:
@@ -204,7 +210,7 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 			default:
 				log_error("unknown segment of type %i found in client operation packet. Ignoring this piece\n", type);
 				print_packet((uint8_t*)packet, 15);
-				currentoffset += packetpointer[2];
+				currentoffset += tlv_get_length(packetpointer);
 				break;
 		}
 	}
