@@ -91,6 +91,23 @@ int obtain_ip_from_getaddr(struct in6_addr *res)
 		log_verbose("resolution result: %s\n", print_ip(res));
 }
 
+// true if addr is among the resolved server addresses; consumes the result list
+static bool ip_in_resolution(const struct in6_addr *addr) {
+	struct addrinfo *ai = dns_req[0]->ar_result;
+	bool found = false;
+	while (ai) {
+		struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)ai->ai_addr;
+		if (!memcmp(&s6->sin6_addr, addr, sizeof(struct in6_addr))) {
+			found = true;
+			break;
+		}
+		ai = ai->ai_next;
+	}
+	freeaddrinfo(dns_req[0]->ar_result);
+	dns_req[0]->ar_result = NULL;
+	return found;
+}
+
 void hello_task(void *d) {
 	log_verbose("saying hello to server\n");
 	struct intercom_task *data = d;
@@ -104,11 +121,8 @@ void hello_task(void *d) {
 	case EAI_CANCELED:
 		break;
 	case 0:
-		struct in6_addr addr;
-		obtain_ip_from_getaddr(&addr);
-		if (memcmp(&addr, data->recipient, sizeof(struct in6_addr))) {
-			log_error("IP address of server changed from %s to %s\n", print_ip(data->recipient), print_ip(&addr));
-			intercom_ctx *ictx = data->ctx;
+		if (!ip_in_resolution(data->recipient)) {
+			log_error("server address %s of %s is no longer resolved\n", print_ip(data->recipient), snapctx.servername);
 			intercom_uninit(ictx);
 			alsaplayer_uninit(&snapctx.alsaplayer_ctx);
 			intercom_reinit(ictx);
