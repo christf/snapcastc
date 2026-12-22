@@ -219,6 +219,11 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 }
 
 void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_len, struct in6_addr *peer, uint16_t port) {
+	if (packet_len < (ssize_t)sizeof(intercom_packet_hdr)) {
+		log_error("dropping packet with %zd bytes: too short to hold an intercom header\n", packet_len);
+		return;
+	}
+
 	intercom_packet_hdr *hdr = (intercom_packet_hdr *)packet;
 
 	if (hdr->version == PACKET_FORMAT_VERSION) {
