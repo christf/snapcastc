@@ -1,7 +1,7 @@
 # SnapCastC
 
 [![Packagecloud.io Debian](https://img.shields.io/badge/deb-packagecloud.io-844fec.svg)](https://packagecloud.io)
-[![Build Status](https://api.travis-ci.org/christf/snapcastc.svg?branch=master)](https://travis-ci.org/christf/snapcastc)
+[![CI](https://github.com/christf/snapcastc/actions/workflows/ci.yml/badge.svg)](https://github.com/christf/snapcastc/actions/workflows/ci.yml)
 
 This program consists of a client and a server component allowing synchronous
 audio playback over the network. This Software is heavily inspired by snapcast.
@@ -194,9 +194,11 @@ And yet in another terminal, start
 
 ## Building SnapCastC
 
-The included Dockerfile provides a build environment, that is used for the 
-travis-ci integration. See the script section of .travis.yml on how to run it.
-Of course, this can be used to build SnapCastC on your own infrastructure.
+The included Dockerfile provides a reproducible build environment; its build
+dependencies are derived from the Build-Depends in debian/control, so the
+build image and the debian package never disagree. It is used by the GitHub
+Actions workflows in .github/workflows/ci.yml and can of course be used to
+build SnapCastC on your own infrastructure as well.
 
 ### Dependencies
 

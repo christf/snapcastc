@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build and run tests
+        run: |
+          docker build -t snapcastc-build .
+          docker run --rm -w /snapcastc -v "$PWD":/snapcastc snapcastc-build /bin/sh -c "
+            git config --global --add safe.directory /snapcastc &&
+            mkdir -p build && cd build &&
+            cmake -DCMAKE_BUILD_TYPE=Release .. && make -j\$(nproc) &&
+            ./src/snapcast-test-srv && ./src/snapcast-test-client"
+
+  package:
+    needs: build-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    environment: packagecloud
+    strategy:
+      matrix:
+        include:
+          - platform: linux/amd64
+            distro: debian/bullseye
+          - platform: linux/arm/v7
+            distro: raspbian/bullseye
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build debian package
+        run: |
+          docker buildx build --platform ${{ matrix.platform }} --load -t snapcastc-build .
+          docker run --platform ${{ matrix.platform }} --rm -w /snapcastc \
+            -e "VER_SUFFIX=+git${GITHUB_SHA:0:7}.${GITHUB_RUN_NUMBER}" \
+            -v "$PWD":/snapcastc snapcastc-build /bin/sh scripts/ci_build_deb.sh
+      - name: Push to packagecloud
+        env:
+          PACKAGECLOUD_TOKEN: "${{ secrets.PACKAGECLOUD_TOKEN }}"
+        run: |
+          sudo gem install --no-document package_cloud
+          package_cloud push christf/dev/${{ matrix.distro }} build/*.deb
