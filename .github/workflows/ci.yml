@@ -32,8 +32,10 @@ jobs:
         include:
           - platform: linux/amd64
             distro: debian/bullseye
+            artifact: amd64
           - platform: linux/arm/v7
             distro: raspbian/bullseye
+            artifact: armhf
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
@@ -44,6 +46,12 @@ jobs:
           docker run --platform ${{ matrix.platform }} --rm -w /snapcastc \
             -e "VER_SUFFIX=+git${GITHUB_SHA:0:7}.${GITHUB_RUN_NUMBER}" \
             -v "$PWD":/snapcastc snapcastc-build /bin/sh scripts/ci_build_deb.sh
+      - name: Upload debian packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: snapcastc-${{ matrix.artifact }}
+          path: build/*.deb
+          if-no-files-found: error
       - name: Push to packagecloud
         env:
           PACKAGECLOUD_TOKEN: "${{ secrets.PACKAGECLOUD_TOKEN }}"
