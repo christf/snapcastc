@@ -1,4 +1,4 @@
-FROM debian:13.2-slim
+FROM debian:13.8-slim
 
 # Build-Depends are derived from debian/control so the build image and the
 # debian package never disagree about dependencies
