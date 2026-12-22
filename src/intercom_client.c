@@ -202,6 +202,11 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 	while (currentoffset < packet_len) {
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
+		if (packet_len - currentoffset < 2 || packetpointer[1] < 2 || packetpointer[1] > packet_len - currentoffset ||
+		    (type == CLIENT_VOLUME && packetpointer[1] < 3)) {
+			log_error("dropping malformed server operation segment at offset %d\n", currentoffset);
+			break;
+		}
 		log_debug("offset: %i %p %p\n", currentoffset, packet, packetpointer);
 		switch (type) {
 			case CLIENT_STOP:
@@ -223,7 +228,7 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 				break;
 			default:
 				log_error("unknown segment of type %i found in client operation packet. Ignoring this piece\n", type);
-				currentoffset += packetpointer[2];
+				currentoffset += tlv_get_length(packetpointer);
 				break;
 		}
 	}
@@ -376,15 +381,28 @@ bool already_requesting(intercom_ctx *ctx, uint32_t nonce) {
 bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int packet_len) {
 	// TODO: Implementing TLV format for audio data will de-couple readms from the packet size.
 	uint8_t *packetpointer = &((uint8_t *)packet)[sizeof(intercom_packet_audio)];
+	int currentoffset = CHUNK_HEADER_SIZE + sizeof(intercom_packet_audio);
+
+	if (packet_len < currentoffset) {
+		log_error("dropping audio packet: %d bytes is shorter than its headers\n", packet_len);
+		return false;
+	}
 
 	pcmChunk *chunk = snap_alloc(sizeof(pcmChunk));
 	pcmChunk *pchunk = (pcmChunk *)packetpointer;
 
 	chunk_copy_meta(chunk, pchunk);
 	chunk_ntoh(chunk);
+
+	if (chunk->size > packet_len - currentoffset) {
+		log_error("dropping audio packet: chunk size %d exceeds the %d payload bytes received\n", chunk->size,
+			  packet_len - currentoffset);
+		free(chunk);
+		return false;
+	}
+
 	chunk->data = snap_alloc(chunk->size);
 
-	int currentoffset = CHUNK_HEADER_SIZE + sizeof(intercom_packet_audio);
 	memcpy(chunk->data, &((uint8_t *)packet)[currentoffset], chunk->size);
 
 	size_t this_seqno = ntohl(packet->hdr.nonce);
