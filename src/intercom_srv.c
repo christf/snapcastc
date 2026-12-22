@@ -83,12 +83,18 @@ int assemble_stop(uint8_t *packet) {
 	return packet[1];
 }
 
+// stored packets carry clientid 0 or a stale recipient; stamp the actual one per send
+void intercom_send_audio_to_client(const client_t *client, audio_packet *ap) {
+	((intercom_packet_audio *)ap->data)->hdr.clientid = htons(client->id);
+	intercom_send_packet_unicast(&snapctx.intercom_ctx, &client->ip, ap->data, ap->len, client->port);
+}
+
 bool intercom_set_volume(intercom_ctx *ctx, const client_t *client, uint8_t volume) {
 	int packet_len = 0;
 	uint8_t packet[sizeof(intercom_packet_op) + sizeof(tlv_op) + sizeof(volume)];
 
 	stream *s = stream_find(client);
-	packet_len = assemble_header(&((intercom_packet_op *)packet)->hdr, SERVER_OPERATION, NULL, 0);
+	packet_len = assemble_header(&((intercom_packet_op *)packet)->hdr, SERVER_OPERATION, NULL, client->id);
 	packet_len += assemble_volume(&packet[packet_len], volume);
 
 	return intercom_send_packet_unicast(&snapctx.intercom_ctx, &client->ip, packet, packet_len, client->port);
@@ -99,7 +105,7 @@ bool intercom_stop_client(intercom_ctx *ctx, const client_t *client) {
 	uint8_t packet[sizeof(intercom_packet_op) + sizeof(tlv_op)];
 
 	stream *s = stream_find(client);
-	packet_len = assemble_header(&((intercom_packet_op *)packet)->hdr, SERVER_OPERATION, NULL, 0);
+	packet_len = assemble_header(&((intercom_packet_op *)packet)->hdr, SERVER_OPERATION, NULL, client->id);
 	packet_len += assemble_stop(&packet[packet_len]);
 
 	return intercom_send_packet_unicast(&snapctx.intercom_ctx, &client->ip, packet, packet_len, client->port);
@@ -143,8 +149,11 @@ void intercom_send_audio(intercom_ctx *ctx, stream *s) {
 
 	for (int i = VECTOR_LEN(s->clients) - 1; i >= 0; i--) {
 		struct client *c = &VECTOR_INDEX(s->clients, i);
-		if (!c->muted)
+		if (!c->muted) {
+			// clients verify the packet is addressed to them; the stored copy keeps 0 for re-send
+			((intercom_packet_audio *)packet)->hdr.clientid = htons(c->id);
 			intercom_send_packet_unicast(&snapctx.intercom_ctx, &c->ip, packet, packet_len, c->port);
+		}
 	}
 }
 
@@ -172,7 +181,8 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 				clientmgr_refresh_client(&client);
 				break;
 			case REQUEST:;
-				stream *s = find_client(ntohs(packet->hdr.clientid)).stream;
+				client_stream cs = find_client(ntohs(packet->hdr.clientid));
+				stream *s = cs.stream;
 				currentoffset += parse_request(packetpointer, &nonce);
 				log_verbose("RECEIVED REQUEST for packet %zu from %zu\n", nonce, ntohs(packet->hdr.clientid));
 				if (s) {
@@ -180,7 +190,7 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 					audio_packet key = {.nonce = nonce};
 					audio_packet *ap = VECTOR_LSEARCH(&key, s->packet_buffer, cmp_audiopacket);
 					if (ap) {
-						intercom_send_packet_unicast(ctx, peer, ap->data, ap->len, port);
+						intercom_send_audio_to_client(cs.client, ap);
 						log_error("re-sent packet %lu to client %zu\n", nonce, ntohs(packet->hdr.clientid));
 					} else {
 						log_error("ERROR: could not satisfy request to re-send packet %lu to client %zu\n", nonce,

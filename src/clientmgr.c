@@ -21,7 +21,7 @@ void clientmgr_send_audio_buffer_to_client(client_t *client) {
 	for (int i = 0; i < VECTOR_LEN(s->packet_buffer); ++i) {
 		audio_packet *ap = &VECTOR_INDEX(s->packet_buffer, i);
 		log_verbose("sending packet %d to %s\n", ap->nonce, print_ip(&client->ip));
-		intercom_send_packet_unicast(&snapctx.intercom_ctx, &client->ip, ap->data, ap->len, client->port);
+		intercom_send_audio_to_client(client, ap);
 	}
 }
 
