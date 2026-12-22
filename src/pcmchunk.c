@@ -10,6 +10,8 @@
 
 #define EMPTY_CHUNK_SIZE_MS 5
 
+static opuscodec_ctx opuscodec;
+
 void get_emptychunk(pcmChunk *ret, unsigned int length_ms) {
 	if (!ret)
 		return;
@@ -34,7 +36,6 @@ int chunk_getduration_ms(pcmChunk *chunk) {
 bool chunk_is_empty(pcmChunk *c) { return !(c && c->play_at_tv_sec); }
 
 bool chunk_decode(pcmChunk *c) {
-	extern opuscodec_ctx opuscodec;
 	if (c && c->codec == CODEC_OPUS) {
 		decode_opus_handle(&opuscodec, c);
 		return true;
