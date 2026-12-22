@@ -31,10 +31,10 @@ jobs:
       matrix:
         include:
           - platform: linux/amd64
-            distro: debian/bullseye
+            distro: debian/trixie
             artifact: amd64
           - platform: linux/arm/v7
-            distro: raspbian/bullseye
+            distro: raspbian/trixie
             artifact: armhf
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
