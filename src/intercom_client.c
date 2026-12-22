@@ -511,6 +511,10 @@ void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_l
 	intercom_packet_hdr *hdr = (intercom_packet_hdr *)packet;
 
 	if (hdr->version == PACKET_FORMAT_VERSION) {
+		if (ntohs(hdr->clientid) != ctx->nodeid) {
+			log_error("dropping packet addressed to client %d, we are client %d\n", ntohs(hdr->clientid), ctx->nodeid);
+			return;
+		}
 		if (intercom_recently_seen(ctx, hdr)) {
 			if (already_requesting(ctx, hdr->nonce))
 				log_error("DROPPING audio packet with id %lu which we have previously seen yet newly requested.\n", hdr->nonce);
