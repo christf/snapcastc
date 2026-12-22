@@ -42,6 +42,12 @@ typedef struct __attribute__((__packed__)) {
 typedef struct __attribute__((__packed__)) {
 	uint8_t type;
 	uint8_t length;
+	uint8_t volume;
+} tlv_volume;
+
+typedef struct __attribute__((__packed__)) {
+	uint8_t type;
+	uint8_t length;
 	uint32_t nonce;
 } tlv_request;
 

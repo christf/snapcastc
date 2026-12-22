@@ -216,8 +216,8 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 	while (currentoffset < packet_len) {
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
-		if (packet_len - currentoffset < 2 || packetpointer[1] < 2 || packetpointer[1] > packet_len - currentoffset ||
-		    (type == CLIENT_VOLUME && packetpointer[1] < 3)) {
+		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
+		    packetpointer[1] > packet_len - currentoffset || (type == CLIENT_VOLUME && packetpointer[1] < sizeof(tlv_volume))) {
 			log_error("dropping malformed server operation segment at offset %d\n", currentoffset);
 			break;
 		}
