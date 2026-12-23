@@ -59,6 +59,11 @@ void encode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk) {
 	int nbBytes = opus_encode(ctx->encoder, (opus_int16 *)chunk->data, frames, out, ctx->mss);
 	if (nbBytes < 0) {
 		log_error("encode failed: %s\n", opus_strerror(nbBytes));
+		return;
+	}
+	if ((size_t)nbBytes > UINT16_MAX) {
+		log_error("encode opus: encoded size %d exceeds the uint16 payload limit\n", nbBytes);
+		return;
 	}
 
 	chunk->size = nbBytes;

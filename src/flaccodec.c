@@ -48,7 +48,8 @@ void encode_flac_handle(flaccodec_ctx *ctx, pcmChunk *chunk) {
 	FLAC__StreamEncoder *encoder = FLAC__stream_encoder_new();
 	FLAC__bool ok = encoder && FLAC__stream_encoder_set_channels(encoder, chunk->channels) &&
 			FLAC__stream_encoder_set_sample_rate(encoder, chunk->samples) &&
-			FLAC__stream_encoder_set_bits_per_sample(encoder, 16);
+			FLAC__stream_encoder_set_bits_per_sample(encoder, 16) &&
+			FLAC__stream_encoder_set_compression_level(encoder, 8);
 
 	if (ok)
 		ok = FLAC__stream_encoder_init_stream(encoder, flac_encode_write_cb, NULL, NULL, NULL, &arg) ==

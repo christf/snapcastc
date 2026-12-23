@@ -45,7 +45,7 @@ typedef struct {
 	int channels;
 	int fd;
 
-	uint16_t chunksize;
+	size_t chunksize;
 	bool initialized;
 	taskqueue_t *resume_task;
 	taskqueue_t *idle_task;
