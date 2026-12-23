@@ -1,4 +1,8 @@
 cmake_minimum_required(VERSION 3.31)
+option(WITH_FUZZING "Build libFuzzer harnesses (requires clang)" OFF)
+if(WITH_FUZZING)
+	set(CMAKE_C_COMPILER clang)
+endif()
 project(snapcast C)
 
 option(WITH_ASAN "Enable ASAN (address sanitizer)" OFF)
@@ -31,6 +35,13 @@ if (WITH_ASAN)
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fsanitize=address -fno-omit-frame-pointer")
 endif (WITH_ASAN)
 
+if (WITH_FUZZING)
+	set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer -g")
+endif (WITH_FUZZING)
+
 set(CMAKE_MODULE_PATH ${snapcastc_SOURCE_DIR})
 
 add_subdirectory(src)
+if (WITH_FUZZING)
+	add_subdirectory(fuzz)
+endif (WITH_FUZZING)

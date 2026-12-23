@@ -2,3 +2,4 @@ Dockerfile
 deb
 build
 obj-x86_64-linux-gnu
+fuzz/corpus_*
