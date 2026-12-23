@@ -14,6 +14,7 @@
 
 extern uint32_t nonce;
 #define REQUEST_RETRY_INTERVAL_MS 100
+#define MAX_PCM_FRAME_SIZE 4
 
 int receivebuffer_cmp(const void *d1, const void *d2) {
 	pcmChunk *c1 = (pcmChunk *)d1;
@@ -413,6 +414,13 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 		return false;
 	}
 
+	if (!chunk->samples || !chunk->channels || !chunk->frame_size || chunk->frame_size > MAX_PCM_FRAME_SIZE) {
+		log_error("dropping audio packet: unsupported format (samples: %u, channels: %d, frame size: %d)\n", chunk->samples,
+			  chunk->channels, chunk->frame_size);
+		free(chunk);
+		return false;
+	}
+
 	chunk->data = snap_alloc(chunk->size);
 
 	memcpy(chunk->data, &((uint8_t *)packet)[currentoffset], chunk->size);
@@ -423,8 +431,15 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 	// when buffer is empty, it may not have been initialized and thus the server may have adjusted its chunk size.
 	log_debug("handling audio data\n");
 	if (!(ctx->receivebuffer && ctx->receivebuffer->capacity)) {
+		int chunk_ms = chunk_getduration_ms(chunk);
+		if (chunk_ms <= 0) {
+			log_error("dropping audio packet: chunk duration is %d ms\n", chunk_ms);
+			free(chunk->data);
+			free(chunk);
+			return false;
+		}
 		log_error("buffer not initialized. Old size: %lu\n", ctx->receivebuffer ? ctx->receivebuffer->capacity : 0);
-		realloc_intercom_buffer_when_required(ctx, ntohs(packet->bufferms), chunk_getduration_ms(chunk));
+		realloc_intercom_buffer_when_required(ctx, ntohs(packet->bufferms), chunk_ms);
 	}
 
 	struct timespec play_at = {
