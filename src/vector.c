@@ -55,7 +55,8 @@ void _snap_vector_resize(snap_vector_desc_t *desc, void **data, size_t n, size_t
 		n = n * 3 / 2;
 	}
 
-	while (alloc < n) alloc <<= 1;
+	while (alloc < n)
+		alloc <<= 1;
 
 	if (alloc != desc->allocated) {
 		desc->allocated = alloc;

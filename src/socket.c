@@ -169,7 +169,7 @@ void json_build_serverstatus_streams(json_object *in) {
 
 		json_object_object_add(query, "buffer_ms", json_object_new_int(s->inputpipe.read_ms));
 		json_object_object_add(query, "codec", json_object_new_string(print_codec(s->codec)));
-		json_object_object_add(query, "name", json_object_new_string(s->name));  // the object contains s->name a lot
+		json_object_object_add(query, "name", json_object_new_string(s->name));	 // the object contains s->name a lot
 		char streamformat[20] = {};
 		snprintf(streamformat, 20, "%zd:%d:%d", s->inputpipe.samples, s->inputpipe.samplesize * 8, s->inputpipe.channels);
 		json_object_object_add(query, "sampleformat", json_object_new_string(streamformat));
@@ -179,9 +179,8 @@ void json_build_serverstatus_streams(json_object *in) {
 		json_object_object_add(uri, "scheme", json_object_new_string(print_stream_protocol(s->protocol)));
 
 		json_object_array_add(streams, stream);
-
 	}
-	json_object_object_add(in, "streams", streams);  // streams - this is at the very least poorly named
+	json_object_object_add(in, "streams", streams);	 // streams - this is at the very least poorly named
 }
 
 void json_build_serverstatus_server(json_object *in) {
@@ -238,7 +237,8 @@ void socket_init(socket_ctx *ctx) {
 	log_verbose("Initializing socket: %d\n", ctx->port);
 
 	struct sockaddr_in6 server_addr = {
-	    .sin6_family = AF_INET6, .sin6_port = htons(ctx->port),
+	    .sin6_family = AF_INET6,
+	    .sin6_port = htons(ctx->port),
 	};
 
 	ctx->fd = socket(PF_INET6, SOCK_STREAM | SOCK_NONBLOCK, 0);

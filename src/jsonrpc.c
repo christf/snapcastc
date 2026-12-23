@@ -23,7 +23,7 @@ void jsonrpc_free_members(jsonrpc_request *req) {
 
 void strcopy_from_json(char **dest, json_object *jobj) {
 	// this will remove quotes from strings, make sure to free the result after use
-	int len = strlen(json_object_to_json_string_ext(jobj, 0)) ;
+	int len = strlen(json_object_to_json_string_ext(jobj, 0));
 	*dest = snap_alloc(len - 1);
 	strncpy(*dest, &json_object_to_json_string_ext(jobj, 0)[1], len - 2);
 	(*dest)[len - 2] = '\0';

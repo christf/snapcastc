@@ -1,7 +1,6 @@
 #include "clientmgr.h"
 #include "alloc.h"
 #include "inputpipe.h"
-#include "inputpipe.h"
 #include "intercom_srv.h"
 #include "packet_types.h"
 #include "snapcast.h"
@@ -79,7 +78,6 @@ client_t *new_client(client_t *ret, const uint16_t id, const struct in6_addr *ip
 
 	ret->purge_task = post_task(&snapctx.taskqueue_ctx, 5, 0, schedule_delete_client, free, data);
 
-
 	return ret;
 }
 
@@ -91,7 +89,6 @@ int client_cmp(const struct client *c1, const struct client *c2) {
 	else
 		return 0;
 }
-
 
 struct client *get_client(stream *s, const uint16_t id) {
 	client_vector *vector = &s->clients;
@@ -116,7 +113,7 @@ void delete_client_internal(stream *s, client_t *c) {
 }
 
 /** Given an id deletes a client. Safe to call if the client is not known.
-*/
+ */
 void clientmgr_delete_client(const uint16_t id) {
 	client_stream cs = find_client(id);
 
@@ -182,7 +179,6 @@ bool clientmgr_refresh_client(struct client *client) {
 		client_t n_client = {};
 		new_client(&n_client, client->id, &client->ip, client->port);
 
-
 		stream *s = &VECTOR_INDEX(snapctx.streams, 0);
 
 		if (!(s->initialized))
@@ -214,7 +210,6 @@ bool clientmgr_refresh_client(struct client *client) {
 		log_verbose("adjusting volume of client %d to recorded value of %d%%\n", client->volume_percent, existingclient->volume_percent);
 		clientmgr_client_refreshvolume(existingclient, existingclient->volume_percent);
 	}
-
 
 	return true;
 }

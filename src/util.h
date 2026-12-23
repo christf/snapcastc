@@ -26,4 +26,3 @@ int max(const int a, const int b);
 
 void add_fd(int efd, int fd, uint32_t events);
 void del_fd(int efd, int fd);
-

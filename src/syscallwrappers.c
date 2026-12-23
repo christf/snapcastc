@@ -3,12 +3,12 @@
 #include "syscallwrappers.h"
 #include "error.h"
 
+#include <fcntl.h>
+#include <linux/random.h>
 #include <stdio.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <unistd.h>
-#include <linux/random.h>
-#include <fcntl.h>
 
 void obtainsystime(struct timespec *ts) {
 	struct timeval currenttime;
@@ -18,27 +18,27 @@ void obtainsystime(struct timespec *ts) {
 }
 
 int obtainrandom(void *buf, size_t buflen, unsigned int flags) {
-  int rc = 0;
+	int rc = 0;
 #if !defined(SYS_getrandom)
-  int urandom = open("/dev/urandom", O_RDONLY);
-  if (urandom < 0) {
-    exit_error("Failed to open /dev/urandom.");
-  }
+	int urandom = open("/dev/urandom", O_RDONLY);
+	if (urandom < 0) {
+		exit_error("Failed to open /dev/urandom.");
+	}
 #endif
-  while (rc != buflen) {
+	while (rc != buflen) {
 #if defined(SYS_getrandom)
-    rc = (int)syscall(SYS_getrandom, buf, buflen, flags);
-    if (rc == -1) {
-      if (errno != ENOSYS) {
-	exit_error("syscall SYS_getrandom.");
-      }
-      perror("syscall SYS_getrandom failed. retrying");
+		rc = (int)syscall(SYS_getrandom, buf, buflen, flags);
+		if (rc == -1) {
+			if (errno != ENOSYS) {
+				exit_error("syscall SYS_getrandom.");
+			}
+			perror("syscall SYS_getrandom failed. retrying");
 #else
-    rc = read(urandom, buf, buflen);
-    if (rc < 0) {
-      perror("reading /dev/urandom failed. retrying");
+		rc = read(urandom, buf, buflen);
+		if (rc < 0) {
+			perror("reading /dev/urandom failed. retrying");
 #endif
-    }
-  }
-  return rc;
+		}
+	}
+	return rc;
 }

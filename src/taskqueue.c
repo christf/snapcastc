@@ -54,8 +54,7 @@ struct timespec settime(time_t timeout, long millisecs) {
 
 /** Enqueues a new task. A task with a timeout of zero is scheduled immediately.
  */
-taskqueue_t *post_task(taskqueue_ctx *ctx, time_t timeout, long millisecs, void (*function)(void *),
-		       void (*cleanup)(void *), void *data) {
+taskqueue_t *post_task(taskqueue_ctx *ctx, time_t timeout, long millisecs, void (*function)(void *), void (*cleanup)(void *), void *data) {
 	taskqueue_t *task = snap_alloc(sizeof(taskqueue_t));
 	task->children = task->next = NULL;
 	task->pprev = NULL;
@@ -74,7 +73,7 @@ taskqueue_t *post_task(taskqueue_ctx *ctx, time_t timeout, long millisecs, void 
 
 void drop_task(taskqueue_ctx *ctx, taskqueue_t *task) {
 	if (task && task->running) {
-		return; // nothing to do, will be cleaned up and freed after the task finished running
+		return;	 // nothing to do, will be cleaned up and freed after the task finished running
 	}
 
 	taskqueue_remove(task);
@@ -88,7 +87,7 @@ void drop_task(taskqueue_ctx *ctx, taskqueue_t *task) {
 }
 
 /** Changes the timeout of a task.
-  */
+ */
 bool reschedule_task(taskqueue_ctx *ctx, taskqueue_t *task, time_t timeout, long millisecs) {
 	if (task == NULL || !taskqueue_linked(task))
 		return false;
@@ -126,7 +125,7 @@ void taskqueue_run(taskqueue_ctx *ctx) {
 	clock_gettime(CLOCK_MONOTONIC, &now);
 
 	size_t rsize = read(ctx->fd, &nEvents, sizeof(nEvents));
-	if ( ! rsize)
+	if (!rsize)
 		log_error("could not read from taskqueue fd\n");
 
 	if (ctx->queue == NULL)
