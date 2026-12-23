@@ -7,7 +7,7 @@
 // CHUNK_HEADER_SIZE defines the offset at which data will be written in a AUDIO packet and the size of the PCM header without the pointer to the data
 #define CHUNK_HEADER_SIZE ( 17 )
 
-enum { CODEC_PCM = 0, CODEC_OPUS = 1 };
+enum { CODEC_PCM = 0, CODEC_OPUS = 1, CODEC_FLAC = 2 };
 
 typedef struct {
 	uint32_t play_at_tv_sec;

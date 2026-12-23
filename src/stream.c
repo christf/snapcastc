@@ -30,6 +30,8 @@ int parse_codec(const char *codec) {
 		return OPUS;
 	if (!strcmp(codec, "pcm"))
 		return PCM;
+	if (!strcmp(codec, "flac"))
+		return FLAC;
 	return INVALID;
 }
 
@@ -113,10 +115,31 @@ bool stream_parse(stream *s, const char *raw) {
 	strcpy(s->raw, raw);
 	log_debug("raw: %s\n", s->raw);
 
-	s->opuscodec_ctx.bitrate = 96000;  // set default
-	opus_init_encoder(&s->opuscodec_ctx,
-			  snapctx.intercom_ctx.mtu - IPOVERHEAD_BYTES - sizeof(intercom_packet_hdr) - CHUNK_HEADER_SIZE - UDPOVERHEAD_BYTES,
-			  s->inputpipe.samples, s->inputpipe.channels);
+	size_t chunksize = (size_t)s->inputpipe.samples * s->inputpipe.channels * s->inputpipe.samplesize * s->inputpipe.read_ms / 1000;
+	if (s->codec != INVALID && (!s->inputpipe.samples || !s->inputpipe.channels || !s->inputpipe.samplesize || !s->inputpipe.read_ms ||
+				    chunksize == 0 || chunksize > UINT16_MAX)) {
+		log_error("stream chunk size is invalid (max %u bytes): samples %ld, samplesize %d, channels %d, read_ms %zd -> %zu\n", UINT16_MAX,
+			  s->inputpipe.samples, s->inputpipe.samplesize, s->inputpipe.channels, s->inputpipe.read_ms, chunksize);
+		return false;
+	}
+
+	if (s->codec == FLAC) {
+		// soxr and the playback pipeline are 16-bit; other sample sizes would be silently misinterpreted
+		if (s->inputpipe.samplesize != 2) {
+			log_error("flac codec requires a 16-bit sampleformat: samples %ld, samplesize %d, channels %d\n", s->inputpipe.samples,
+				  s->inputpipe.samplesize, s->inputpipe.channels);
+			return false;
+		}
+	}
+	else if (s->codec == PCM) {
+		// raw PCM is sent as-is; the uint16 wire size limit is enforced above
+	}
+	else {
+		s->opuscodec_ctx.bitrate = 96000;  // set default
+		opus_init_encoder(&s->opuscodec_ctx,
+				  snapctx.intercom_ctx.mtu - IPOVERHEAD_BYTES - sizeof(intercom_packet_hdr) - CHUNK_HEADER_SIZE - UDPOVERHEAD_BYTES,
+				  s->inputpipe.samples, s->inputpipe.channels);
+	}
 	return true;
 }
 

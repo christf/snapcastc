@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "flaccodec.h"
 #include "intercom_client.h"
 #include "snapcast.h"
 #include "socket.h"
@@ -201,10 +202,77 @@ int malformed_intercom_packets() {
 	return 0;
 }
 
+int chunk_decode_flac() {
+	flaccodec_ctx ctx = {};
+	size_t bytes = 44100 * 20 / 1000 * 2 * 2;
+
+	int16_t *pcm = snap_alloc(bytes);
+	for (size_t i = 0; i < bytes / 2; i++)
+		pcm[i] = (int16_t)(i * 37 % 20000 - 10000);
+
+	pcmChunk chunk = {
+		.samples = 44100,
+		.channels = 2,
+		.frame_size = 2,
+		.size = bytes,
+		.data = (uint8_t *)pcm,
+		.codec = CODEC_PCM,
+	};
+
+	encode_flac_handle(&ctx, &chunk);
+	_assert(chunk.codec == CODEC_FLAC);
+
+	uint8_t *encoded = snap_alloc(chunk.size);
+	memcpy(encoded, chunk.data, chunk.size);
+	chunk.data = encoded;
+
+	_assert(chunk_decode(&chunk));
+	_assert(chunk.codec == CODEC_PCM);
+	_assert(chunk.size == 44100 * 20 / 1000 * 2 * 2);
+	_assert(memcmp(chunk.data, pcm, bytes) == 0);
+
+	free(chunk.data);
+	free(pcm);
+	return 0;
+}
+
+int chunk_getduration_flac() {
+	flaccodec_ctx ctx = {};
+	size_t bytes = 44100 * 20 / 1000 * 2 * 2;
+
+	int16_t *pcm = snap_alloc(bytes);
+	for (size_t i = 0; i < bytes / 2; i++)
+		pcm[i] = (int16_t)(i * 37 % 20000 - 10000);
+
+	pcmChunk chunk = {
+		.samples = 44100,
+		.channels = 2,
+		.frame_size = 2,
+		.size = bytes,
+		.data = (uint8_t *)pcm,
+		.codec = CODEC_PCM,
+	};
+
+	encode_flac_handle(&ctx, &chunk);
+	_assert(chunk.codec == CODEC_FLAC);
+
+	uint8_t *encoded = snap_alloc(chunk.size);
+	memcpy(encoded, chunk.data, chunk.size);
+	chunk.data = encoded;
+
+	_assert(chunk_getduration_ms(&chunk) == 20);
+
+	free(chunk.data);
+	free(pcm);
+	return 0;
+}
+
 int all_tests() {
 	_verify(pqueue);
 	_verify(clientid_check);
 	_verify(malformed_intercom_packets);
+	_verify(chunk_decode_flac);
+	_verify(chunk_getduration_flac);
 	return 0;
 }
 

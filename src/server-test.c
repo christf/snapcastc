@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "flaccodec.h"
 #include "intercom_srv.h"
 #include "snapcast.h"
 #include "socket.h"
@@ -124,6 +125,164 @@ int parse_streaminfo() {
 	return 0;
 }
 
+int parse_streaminfo_flac() {
+	char optarg[1024];
+	stream s = {};
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:16:2");
+
+	if (!stream_parse(&s, optarg))
+		FAIL();
+	if (s.protocol != PIPE)
+		FAIL();
+	if (strcmp(s.inputpipe.fname, "/tmp/snapfifo"))
+		FAIL();
+	if (strcmp(s.name, "default"))
+		FAIL();
+	if (s.inputpipe.read_ms != 20)
+		FAIL();
+	if (s.codec != FLAC)
+		FAIL();
+	if (s.inputpipe.samples != 44100)
+		FAIL();
+	if (s.inputpipe.samplesize != 2)
+		FAIL();
+	if (s.inputpipe.channels != 2)
+		FAIL();
+
+	return 0;
+}
+
+int parse_streaminfo_flac_rejects_non_16bit() {
+	char optarg[1024];
+	stream s = {};
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:24:2");
+	if (stream_parse(&s, optarg))
+		FAIL();
+	return 0;
+}
+
+int parse_streaminfo_pcm_rejects_oversized_chunk() {
+	char optarg[1024];
+	stream s = {};
+	// 48000*2*2*400/1000 = 76800 > UINT16_MAX
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=400&codec=pcm&name=default&sampleformat=48000:16:2");
+	if (stream_parse(&s, optarg))
+		FAIL();
+	return 0;
+}
+
+int flac_roundtrip() {
+	flaccodec_ctx ctx = {};
+	const unsigned rates[] = {44100, 48000};
+	const unsigned channel_counts[] = {1, 2};
+
+	for (unsigned r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+		for (unsigned c = 0; c < sizeof(channel_counts) / sizeof(channel_counts[0]); c++) {
+			unsigned samples = rates[r];
+			unsigned channels = channel_counts[c];
+			size_t bytes = samples * 20 / 1000 * channels * 2;
+
+			int16_t *pcm = snap_alloc(bytes);
+			for (size_t i = 0; i < bytes / 2; i++)
+				pcm[i] = (int16_t)(i * 37 % 20000 - 10000);
+
+			uint8_t *original = snap_alloc(bytes);
+			memcpy(original, pcm, bytes);
+
+			pcmChunk chunk = {
+				.samples = samples,
+				.channels = channels,
+				.frame_size = 2,
+				.size = bytes,
+				.data = (uint8_t *)pcm,
+				.codec = CODEC_PCM,
+			};
+
+			encode_flac_handle(&ctx, &chunk);
+			_assert(chunk.codec == CODEC_FLAC);
+			_assert(chunk.size > 0);
+			_assert(memcmp(chunk.data, "fLaC", 4) == 0);
+			_assert(chunk.data == ctx.out);
+			_assert(memcmp(original, pcm, bytes) == 0);
+
+			// the decoder frees the FLAC payload it is given; hand it a copy like the wire path does, never ctx.out
+			uint8_t *encoded = snap_alloc(chunk.size);
+			memcpy(encoded, chunk.data, chunk.size);
+			chunk.data = encoded;
+
+			_assert(chunk_decode(&chunk));
+			_assert(chunk.codec == CODEC_PCM);
+			_assert(chunk.size == bytes);
+			_assert(memcmp(chunk.data, pcm, bytes) == 0);
+
+			free(chunk.data);
+			free(original);
+			free(pcm);
+		}
+	}
+
+	return 0;
+}
+
+int flac_malformed_payload() {
+	uint8_t garbage[64];
+	for (size_t i = 0; i < sizeof(garbage); i++)
+		garbage[i] = (uint8_t)(i * 31 + 3);
+
+	pcmChunk chunk = {
+		.samples = 44100,
+		.channels = 2,
+		.frame_size = 2,
+		.size = sizeof(garbage),
+		.data = snap_alloc(sizeof(garbage)),
+		.codec = CODEC_FLAC,
+	};
+	memcpy(chunk.data, garbage, sizeof(garbage));
+
+	_assert(chunk_decode(&chunk));
+	_assert(chunk.codec == CODEC_PCM);
+	_assert(chunk.size == 44100 * 5 * 2 * 2 / 1000);
+	_assert(chunk.data[0] == 0);
+
+	free(chunk.data);
+	return 0;
+}
+
+int flac_streaminfo_mismatch() {
+	flaccodec_ctx ctx = {};
+	size_t bytes = 48000 * 20 / 1000 * 2 * 2;
+
+	int16_t *pcm = snap_alloc(bytes);
+	for (size_t i = 0; i < bytes / 2; i++)
+		pcm[i] = (int16_t)(i * 37 % 20000 - 10000);
+
+	pcmChunk chunk = {
+		.samples = 48000,
+		.channels = 2,
+		.frame_size = 2,
+		.size = bytes,
+		.data = (uint8_t *)pcm,
+		.codec = CODEC_PCM,
+	};
+
+	encode_flac_handle(&ctx, &chunk);
+	_assert(chunk.codec == CODEC_FLAC);
+
+	uint8_t *encoded = snap_alloc(chunk.size);
+	memcpy(encoded, chunk.data, chunk.size);
+	chunk.data = encoded;
+
+	chunk.samples = 44100;
+
+	_assert(chunk_decode(&chunk));
+	_assert(chunk.codec == CODEC_PCM);
+	_assert(chunk.size == 44100 * 5 * 2 * 2 / 1000);
+
+	free(chunk.data);
+	free(pcm);
+	return 0;
+}
+
 int malformed_intercom_packets() {
 	intercom_ctx ctx = {};
 	VECTOR_INIT(ctx.recent_packets);
@@ -174,8 +333,14 @@ int malformed_intercom_packets() {
 int all_tests() {
 	_verify(test_vector_init);
 	_verify(parse_streaminfo);
+	_verify(parse_streaminfo_flac);
+	_verify(parse_streaminfo_flac_rejects_non_16bit);
+	_verify(parse_streaminfo_pcm_rejects_oversized_chunk);
 	_verify(pcmchunk_header);
 	_verify(malformed_intercom_packets);
+	_verify(flac_roundtrip);
+	_verify(flac_malformed_payload);
+	_verify(flac_streaminfo_mismatch);
 	return 0;
 }
 

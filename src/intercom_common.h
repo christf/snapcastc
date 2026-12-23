@@ -80,6 +80,9 @@ typedef struct __attribute__((__packed__)) {
 	// after this a dynamic buffer is appended to hold TLV.
 } intercom_packet_audio;
 
+// audio payloads can exceed the MTU (FLAC chunks); the receive buffer must hold the protocol maximum
+#define INTERCOM_MAX_PACKET_SIZE (sizeof(intercom_packet_audio) + CHUNK_HEADER_SIZE + 0xFFFF)
+
 typedef struct {
 	struct in6_addr serverip;
 	VECTOR(intercom_packet_hdr) recent_packets;

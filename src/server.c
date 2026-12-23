@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "flaccodec.h"
 #include "inputpipe.h"
 #include "intercom_srv.h"
 #include "opuscodec.h"
@@ -125,8 +126,20 @@ void loop() {
 						    "and resumed.\n* The server is too slow to cope\n");
 						clientmgr_stop_clients(s);
 					}
-					encode_opus_handle(&s->opuscodec_ctx, &s->inputpipe.chunk);
-					intercom_send_audio(&snapctx.intercom_ctx, s);
+					if (s->codec == FLAC) {
+						// encode into a copy: flaccodec owns the output buffer and inputpipe.chunk must stay readable for the next read()
+						pcmChunk chunk = s->inputpipe.chunk;
+						encode_flac_handle(&s->flaccodec_ctx, &chunk);
+						if (chunk.codec == CODEC_FLAC)
+							intercom_send_audio(&snapctx.intercom_ctx, s, &chunk);
+					}
+					else if (s->codec == PCM) {
+						intercom_send_audio(&snapctx.intercom_ctx, s, &s->inputpipe.chunk);
+					}
+					else {
+						encode_opus_handle(&s->opuscodec_ctx, &s->inputpipe.chunk);
+						intercom_send_audio(&snapctx.intercom_ctx, s, &s->inputpipe.chunk);
+					}
 					// print_packet(s->inputpipe.chunk.data, s->inputpipe.chunk.size);
 				}
 			} else if ((snapctx.intercom_ctx.fd == events[i].data.fd) && (events[i].events & EPOLLIN)) {
