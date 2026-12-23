@@ -10,10 +10,16 @@ set(JSON_C_CFLAGS_OTHER "${_JSON_C_CFLAGS_OTHER}" CACHE STRING "Additional compi
 set(JSON_C_LDFLAGS_OTHER "${_JSON_C_LDFLAGS_OTHER}" CACHE STRING "Additional linker flags for json-c")
 find_package(ALSA REQUIRED)
 
+find_library(FLAC_LIBRARIES NAMES FLAC)
+if(NOT FLAC_LIBRARIES)
+	message(FATAL_ERROR "libFLAC not found - install libflac-dev")
+endif()
+
 link_libraries (m)
 link_libraries (soxr)
 link_libraries (opus)
 link_libraries (rubberband)
+link_libraries (${FLAC_LIBRARIES})
 
 if (ALSA_FOUND)
 	include_directories(${ALSA_INCLUDE_DIRS})

@@ -207,7 +207,7 @@ build SnapCastC on your own infrastructure as well.
 ### Build
 
 #### Debian
-    apt install cmake libsoxr-dev librubberband-dev libasound2-dev libopus-dev build-essential git libjson-c-dev
+    apt install cmake libsoxr-dev librubberband-dev libasound2-dev libopus-dev libflac-dev build-essential git libjson-c-dev
 
 in the root of this project, run:
 ```
