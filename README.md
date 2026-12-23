@@ -108,6 +108,11 @@ I am starting snapserver like this:
 snapcast-server -b 25000 -s "pipe:///tmp/snapfifo?buffer_ms=120&codec=opus&name=default&sampleformat=48000:16:2" -p 1704
 ```
 
+For sources that opus cannot encode (e.g. 44100 Hz CD audio), use the flac transport codec (16-bit PCM only; packets may exceed the MTU and be IP-fragmented):
+```
+snapcast-server -b 25000 -s "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:16:2" -p 1704
+```
+
 ### Client
 ```
 Allowed options:
@@ -207,7 +212,7 @@ build SnapCastC on your own infrastructure as well.
 ### Build
 
 #### Debian
-    apt install cmake libsoxr-dev librubberband-dev libasound2-dev libopus-dev build-essential git libjson-c-dev
+    apt install cmake libsoxr-dev librubberband-dev libasound2-dev libopus-dev libflac-dev build-essential git libjson-c-dev
 
 in the root of this project, run:
 ```

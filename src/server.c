@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "flaccodec.h"
 #include "inputpipe.h"
 #include "intercom_srv.h"
 #include "opuscodec.h"
@@ -52,6 +53,24 @@
 #include <unistd.h>
 
 snapctx_t snapctx = {};
+
+static pcmChunk silence_chunk(const pcmChunk *in) {
+	uint64_t duration_ms = 0;
+	if (in->samples && in->channels && in->frame_size)
+		duration_ms = (uint64_t)1000 * in->size / in->channels / in->frame_size / in->samples;
+
+	pcmChunk silent = {
+	    .samples = in->samples,
+	    .channels = in->channels,
+	    .frame_size = in->frame_size,
+	    .play_at_tv_sec = in->play_at_tv_sec,
+	    .play_at_tv_nsec = in->play_at_tv_nsec,
+	    .codec = CODEC_PCM,
+	};
+	get_emptychunk(&silent, duration_ms > UINT16_MAX ? UINT16_MAX : (unsigned int)duration_ms);
+	log_error("sending silence instead of an unencodable chunk\n");
+	return silent;
+}
 
 void sig_term_handler(int signum, siginfo_t *info, void *ptr) {
 	write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG));
@@ -125,8 +144,29 @@ void loop() {
 						    "and resumed.\n* The server is too slow to cope\n");
 						clientmgr_stop_clients(s);
 					}
-					encode_opus_handle(&s->opuscodec_ctx, &s->inputpipe.chunk);
-					intercom_send_audio(&snapctx.intercom_ctx, s);
+					if (s->codec == FLAC) {
+						// encode into a copy: flaccodec owns the output buffer and inputpipe.chunk must stay readable for the
+						// next read()
+						pcmChunk chunk = s->inputpipe.chunk;
+						encode_flac_handle(&s->flaccodec_ctx, &chunk);
+						bool silent = chunk.codec != CODEC_FLAC;
+						if (silent)
+							chunk = silence_chunk(&s->inputpipe.chunk);
+						intercom_send_audio(&snapctx.intercom_ctx, s, &chunk);
+						if (silent)
+							free(chunk.data);
+					} else if (s->codec == PCM) {
+						intercom_send_audio(&snapctx.intercom_ctx, s, &s->inputpipe.chunk);
+					} else {
+						pcmChunk chunk = s->inputpipe.chunk;
+						encode_opus_handle(&s->opuscodec_ctx, &chunk);
+						bool silent = chunk.codec != CODEC_OPUS;
+						if (silent)
+							chunk = silence_chunk(&s->inputpipe.chunk);
+						intercom_send_audio(&snapctx.intercom_ctx, s, &chunk);
+						if (silent)
+							free(chunk.data);
+					}
 					// print_packet(s->inputpipe.chunk.data, s->inputpipe.chunk.size);
 				}
 			} else if ((snapctx.intercom_ctx.fd == events[i].data.fd) && (events[i].events & EPOLLIN)) {
@@ -192,8 +232,8 @@ void usage() {
 	puts(
 	    "example: snapcast-server -b 10000 "
 	    "-s 'pipe:///tmp/snapcast?buffer_ms=120&name=default&sampleformat=48000:16:2&codec=opus'"
-		"-s 'pipe:///tmp/snapcast1?buffer_ms=120&name=rammstein&sampleformat=48000:16:2&codec=opus'"
-		"-p 1704 -v");
+	    "-s 'pipe:///tmp/snapcast1?buffer_ms=120&name=rammstein&sampleformat=48000:16:2&codec=opus'"
+	    "-p 1704 -v");
 }
 
 void catch_sigterm() {
@@ -220,7 +260,8 @@ int main(int argc, char *argv[]) {
 	int option_index = 0;
 	struct option long_options[] = {{"help", 0, NULL, 'h'}, {"version", 0, NULL, 'V'}};
 	int c;
-	while ((c = getopt_long(argc, argv, "Vvdhs:b:p:P:", long_options, &option_index)) != -1) switch (c) {
+	while ((c = getopt_long(argc, argv, "Vvdhs:b:p:P:", long_options, &option_index)) != -1)
+		switch (c) {
 			case 'V':
 				printf("snapclient %s\n", SOURCE_VERSION);
 #if defined(GIT_BRANCH) && defined(GIT_COMMIT_HASH)
