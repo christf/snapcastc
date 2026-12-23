@@ -533,10 +533,8 @@ void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_l
 			intercom_handle_audio(ctx, (intercom_packet_audio *)packet, packet_len);
 
 	} else {
-		log_error(
-		    "unknown packet with version %i received on intercom. Ignoring content and dropping the packet that could have "
-		    "originated from: %s. This is a guess with current or previous positions of the originator\n",
-		    hdr->version, print_ip((void *)&packet[6]));
+		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n", hdr->version,
+			  print_ip(peer), port);
 	}
 }
 
