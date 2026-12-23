@@ -1,5 +1,6 @@
 #include "pcmchunk.h"
 #include "alloc.h"
+#include "flaccodec.h"
 #include "opuscodec.h"
 #include "snapcast.h"
 #include "util.h"
@@ -38,6 +39,10 @@ bool chunk_is_empty(pcmChunk *c) { return !(c && c->play_at_tv_sec); }
 bool chunk_decode(pcmChunk *c) {
 	if (c && c->codec == CODEC_OPUS) {
 		decode_opus_handle(&opuscodec, c);
+		return true;
+	}
+	else if (c && c->codec == CODEC_FLAC) {
+		decode_flac_handle(c);
 		return true;
 	}
 	else
