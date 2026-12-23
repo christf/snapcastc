@@ -1,12 +1,12 @@
 #pragma once
 
 #include "clientmgr.h"
+#include "packet_types.h"
 #include "pcmchunk.h"
+#include "pqueue.h"
+#include "stream.h"
 #include "taskqueue.h"
 #include "vector.h"
-#include "stream.h"
-#include "packet_types.h"
-#include "pqueue.h"
 
 #include <arpa/inet.h>
 #include <stdbool.h>
@@ -20,11 +20,13 @@
 
 enum { CLIENT_OPERATION, AUDIO_DATA, SERVER_OPERATION };  // Packet types
 enum { REQUEST, HELLO };				  // TLV types client op
-enum { AUDIO,
-       AUDIO_PCM,
-       AUDIO_OPUS,
-       AUDIO_OGG,
-       AUDIO_FLAC };				   // TLV type for AUDIO packets, AUDIO will be obsoleted by the more specific types once implemented.
+enum {
+	AUDIO,
+	AUDIO_PCM,
+	AUDIO_OPUS,
+	AUDIO_OGG,
+	AUDIO_FLAC
+};  // TLV type for AUDIO packets, AUDIO will be obsoleted by the more specific types once implemented.
 enum { STREAM_INFO, CLIENT_STOP, CLIENT_VOLUME };  // TLV - types for server op
 
 typedef struct __attribute__((__packed__)) {
@@ -80,6 +82,9 @@ typedef struct __attribute__((__packed__)) {
 	// after this a dynamic buffer is appended to hold TLV.
 } intercom_packet_audio;
 
+// audio payloads can exceed the MTU (FLAC chunks); the receive buffer must hold the protocol maximum
+#define INTERCOM_MAX_PACKET_SIZE (sizeof(intercom_packet_audio) + CHUNK_HEADER_SIZE + UINT16_MAX)
+
 typedef struct {
 	struct in6_addr serverip;
 	VECTOR(intercom_packet_hdr) recent_packets;
@@ -106,4 +111,3 @@ bool intercom_recently_seen(intercom_ctx *ctx, intercom_packet_hdr *hdr);
 int assemble_header(intercom_packet_hdr *hdr, uint8_t type, uint32_t *nonce, uint16_t clientid);
 uint32_t get_nonce(uint32_t *nonce);
 int tlv_get_length(uint8_t *packet);
-
