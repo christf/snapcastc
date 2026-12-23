@@ -21,6 +21,13 @@ jobs:
             mkdir -p build && cd build &&
             cmake -DCMAKE_BUILD_TYPE=Release .. && make -j\$(nproc) &&
             ./src/snapcast-test-srv && ./src/snapcast-test-client"
+      - name: Check formatting of changed C files
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          docker run --rm -w /snapcastc -v "$PWD":/snapcastc snapcastc-build /bin/sh -c "
+            git config --global --add safe.directory /snapcastc &&
+            ./scripts/ci_clang_format.sh ${{ github.base_ref }}"
 
   package:
     needs: build-test
