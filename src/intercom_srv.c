@@ -209,7 +209,7 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 				break;
 			default:
 				log_error("unknown segment of type %i found in client operation packet. Ignoring this piece\n", type);
-				print_packet((uint8_t*)packet, 15);
+				print_packet((uint8_t*)packet, packet_len);
 				currentoffset += tlv_get_length(packetpointer);
 				break;
 		}
