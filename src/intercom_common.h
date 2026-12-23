@@ -42,6 +42,12 @@ typedef struct __attribute__((__packed__)) {
 typedef struct __attribute__((__packed__)) {
 	uint8_t type;
 	uint8_t length;
+	uint8_t volume;
+} tlv_volume;
+
+typedef struct __attribute__((__packed__)) {
+	uint8_t type;
+	uint8_t length;
 	uint32_t nonce;
 } tlv_request;
 
@@ -99,4 +105,5 @@ int cmp_audiopacket(const audio_packet *ap1, const audio_packet *ap2);
 bool intercom_recently_seen(intercom_ctx *ctx, intercom_packet_hdr *hdr);
 int assemble_header(intercom_packet_hdr *hdr, uint8_t type, uint32_t *nonce, uint16_t clientid);
 uint32_t get_nonce(uint32_t *nonce);
+int tlv_get_length(uint8_t *packet);
 

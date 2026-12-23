@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "intercom_srv.h"
 #include "snapcast.h"
 #include "socket.h"
 #include "stream.h"
@@ -123,10 +124,58 @@ int parse_streaminfo() {
 	return 0;
 }
 
+int malformed_intercom_packets() {
+	intercom_ctx ctx = {};
+	VECTOR_INIT(ctx.recent_packets);
+	struct in6_addr peer = {};
+	uint8_t packet[64] = {};
+
+	packet[0] = PACKET_FORMAT_VERSION;
+	packet[1] = CLIENT_OPERATION;
+
+	// too short to hold a header
+	intercom_handle_packet(&ctx, packet, 3, &peer, 1780);
+	// parsing the header without the length check would register the garbage bytes
+	_assert(VECTOR_LEN(ctx.recent_packets) == 0);
+	packet[7] = 1;
+
+	// unknown version: dropped without consulting the payload
+	packet[0] = PACKET_FORMAT_VERSION + 1;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+	_assert(VECTOR_LEN(ctx.recent_packets) == 0);
+	packet[0] = PACKET_FORMAT_VERSION;
+
+	// zero-length HELLO: used to spin forever
+	packet[8] = HELLO;
+	packet[9] = 0;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+	packet[7] = 2;
+
+	// HELLO too short for tlv_hello: used to parse uninitialized client data
+	packet[9] = 2;
+	intercom_handle_packet(&ctx, packet, 12, &peer, 1780);
+	packet[7] = 3;
+
+	// zero-length REQUEST
+	packet[8] = REQUEST;
+	packet[9] = 0;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+	packet[7] = 4;
+
+	// unknown segment type advancing by a zero length byte
+	packet[8] = 99;
+	packet[9] = 0;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+
+	VECTOR_FREE(ctx.recent_packets);
+	return 0;
+}
+
 int all_tests() {
 	_verify(test_vector_init);
 	_verify(parse_streaminfo);
 	_verify(pcmchunk_header);
+	_verify(malformed_intercom_packets);
 	return 0;
 }
 

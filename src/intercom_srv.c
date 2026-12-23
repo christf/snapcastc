@@ -172,6 +172,12 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 	while (currentoffset < packet_len) {
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
+		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
+		    packetpointer[1] > packet_len - currentoffset || (type == HELLO && packetpointer[1] < sizeof(tlv_hello)) ||
+		    (type == REQUEST && packetpointer[1] < sizeof(tlv_request))) {
+			log_error("dropping malformed client operation segment at offset %d\n", currentoffset);
+			break;
+		}
 		log_debug("offset: %i %p %p\n", currentoffset, packet, packetpointer);
 		switch (type) {
 			case HELLO:
@@ -203,8 +209,8 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 				break;
 			default:
 				log_error("unknown segment of type %i found in client operation packet. Ignoring this piece\n", type);
-				print_packet((uint8_t*)packet, 15);
-				currentoffset += packetpointer[2];
+				print_packet((uint8_t*)packet, packet_len);
+				currentoffset += tlv_get_length(packetpointer);
 				break;
 		}
 	}
@@ -213,6 +219,11 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 }
 
 void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_len, struct in6_addr *peer, uint16_t port) {
+	if (packet_len < (ssize_t)sizeof(intercom_packet_hdr)) {
+		log_error("dropping packet with %zd bytes: too short to hold an intercom header\n", packet_len);
+		return;
+	}
+
 	intercom_packet_hdr *hdr = (intercom_packet_hdr *)packet;
 
 	if (hdr->version == PACKET_FORMAT_VERSION) {
@@ -220,10 +231,8 @@ void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_l
 		if (hdr->type == CLIENT_OPERATION)
 			intercom_handle_client_operation(ctx, (intercom_packet_op *)packet, packet_len, peer, port);
 	} else {
-		log_error(
-		    "unknown packet with version %i received on intercom. Ignoring content and dropping the packet that could have "
-		    "originated from: %s. This is a guess with current or previous positions of the originator\n",
-		    hdr->version, print_ip((void *)&packet[6]));
+		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n", hdr->version,
+			  print_ip(peer), port);
 	}
 }
 

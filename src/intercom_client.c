@@ -216,8 +216,8 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 	while (currentoffset < packet_len) {
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
-		if (packet_len - currentoffset < 2 || packetpointer[1] < 2 || packetpointer[1] > packet_len - currentoffset ||
-		    (type == CLIENT_VOLUME && packetpointer[1] < 3)) {
+		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
+		    packetpointer[1] > packet_len - currentoffset || (type == CLIENT_VOLUME && packetpointer[1] < sizeof(tlv_volume))) {
 			log_error("dropping malformed server operation segment at offset %d\n", currentoffset);
 			break;
 		}
@@ -286,8 +286,6 @@ bool remove_request(uint32_t nonce) {
 	}
 	return false;
 }
-
-int tlv_get_length(uint8_t *packet) { return packet[1]; }
 
 void free_intercom_task(void *d) {
 	struct intercom_task *data = d;
@@ -508,6 +506,11 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 }
 
 void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_len, struct in6_addr *peer, uint16_t port) {
+	if (packet_len < (ssize_t)sizeof(intercom_packet_hdr)) {
+		log_error("dropping packet with %zd bytes: too short to hold an intercom header\n", packet_len);
+		return;
+	}
+
 	intercom_packet_hdr *hdr = (intercom_packet_hdr *)packet;
 
 	if (hdr->version == PACKET_FORMAT_VERSION) {
@@ -530,10 +533,8 @@ void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_l
 			intercom_handle_audio(ctx, (intercom_packet_audio *)packet, packet_len);
 
 	} else {
-		log_error(
-		    "unknown packet with version %i received on intercom. Ignoring content and dropping the packet that could have "
-		    "originated from: %s. This is a guess with current or previous positions of the originator\n",
-		    hdr->version, print_ip((void *)&packet[6]));
+		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n", hdr->version,
+			  print_ip(peer), port);
 	}
 }
 

@@ -138,9 +138,73 @@ int clientid_check() {
 	return 0;
 }
 
+int malformed_intercom_packets() {
+	intercom_ctx ctx = {};
+	VECTOR_INIT(ctx.recent_packets);
+	struct in6_addr peer = {};
+	uint8_t packet[64] = {};
+
+	packet[0] = PACKET_FORMAT_VERSION;
+
+	// too short to hold a header
+	packet[1] = SERVER_OPERATION;
+	packet[7] = 1;
+	intercom_handle_packet(&ctx, packet, 3, &peer, 1780);
+	// parsing the header without the length check would register the garbage bytes
+	_assert(VECTOR_LEN(ctx.recent_packets) == 0);
+
+	// unknown version: dropped without consulting the payload
+	packet[0] = PACKET_FORMAT_VERSION + 1;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+	_assert(VECTOR_LEN(ctx.recent_packets) == 0);
+	packet[0] = PACKET_FORMAT_VERSION;
+
+	// zero-length segment: used to spin forever
+	packet[8] = CLIENT_STOP;
+	packet[9] = 0;
+	packet[7] = 2;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+
+	// segment length reaching beyond the packet
+	packet[9] = 100;
+	packet[7] = 3;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+
+	// volume segment too short for its value byte
+	packet[8] = CLIENT_VOLUME;
+	packet[9] = 2;
+	packet[7] = 4;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+
+	// audio packet shorter than its headers
+	packet[1] = AUDIO_DATA;
+	packet[7] = 5;
+	intercom_handle_packet(&ctx, packet, 10, &peer, 1780);
+
+	// audio packet whose chunk size exceeds the payload received
+	packet[7] = 6;
+	packet[24] = 0xFF;
+	packet[25] = 0xFF;
+	intercom_handle_packet(&ctx, packet, 29, &peer, 1780);
+
+	// a valid volume segment at the minimum length must still be applied
+	snapctx.alsaplayer_ctx.is_softvol = true;
+	packet[1] = SERVER_OPERATION;
+	packet[7] = 7;
+	packet[8] = CLIENT_VOLUME;
+	packet[9] = sizeof(tlv_volume);
+	packet[10] = 50;
+	intercom_handle_packet(&ctx, packet, sizeof(intercom_packet_hdr) + sizeof(tlv_volume), &peer, 1780);
+	_assert(snapctx.alsaplayer_ctx.softvol_level == 50);
+
+	VECTOR_FREE(ctx.recent_packets);
+	return 0;
+}
+
 int all_tests() {
 	_verify(pqueue);
 	_verify(clientid_check);
+	_verify(malformed_intercom_packets);
 	return 0;
 }
 
