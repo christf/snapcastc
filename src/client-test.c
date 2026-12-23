@@ -115,8 +115,32 @@ int pqueue() {
 	return 0;
 }
 
+int clientid_check() {
+	intercom_ctx ctx = {};
+	VECTOR_INIT(ctx.recent_packets);
+	ctx.nodeid = 42;
+
+	// CLIENT_OPERATION is not dispatched by the client, so only the addressing gate and the
+	// recently-seen list are exercised, without touching ALSA.
+	intercom_packet_op pkt = {};
+	pkt.hdr.version = PACKET_FORMAT_VERSION;
+	pkt.hdr.type = CLIENT_OPERATION;
+	pkt.hdr.clientid = htons(43);
+	pkt.hdr.nonce = htonl(1);
+
+	intercom_handle_packet(&ctx, (uint8_t *)&pkt, sizeof(pkt), NULL, 0);
+	_assert(VECTOR_LEN(ctx.recent_packets) == 0);
+
+	pkt.hdr.clientid = htons(42);
+	intercom_handle_packet(&ctx, (uint8_t *)&pkt, sizeof(pkt), NULL, 0);
+	_assert(VECTOR_LEN(ctx.recent_packets) == 1);
+
+	return 0;
+}
+
 int all_tests() {
 	_verify(pqueue);
+	_verify(clientid_check);
 	return 0;
 }
 
