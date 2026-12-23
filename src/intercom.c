@@ -1,4 +1,5 @@
 #include "intercom_common.h"
+#include "alloc.h"
 #include "error.h"
 #include "snapcast.h"
 #include "syscallwrappers.h"
@@ -56,15 +57,15 @@ void intercom_recently_seen_add(intercom_ctx *ctx, intercom_packet_hdr *hdr) {
 
 void intercom_handle_in(intercom_ctx *ctx, int fd) {
 	ssize_t count;
-	uint8_t buf[ctx->mtu];
+	uint8_t *buf = snap_alloc(INTERCOM_MAX_PACKET_SIZE);
 
-	log_debug("HANDLING INTERCOM PACKET on fd %i using buffersize of %i ", fd, ctx->mtu);
+	log_debug("HANDLING INTERCOM PACKET on fd %i using buffersize of %zu ", fd, INTERCOM_MAX_PACKET_SIZE);
 
 	while (1) {
 		struct sockaddr_in6 peer_addr;
 
 		unsigned int peer_addr_len = sizeof(struct sockaddr_storage);
-		count = recvfrom(fd, buf, ctx->mtu, 0, (struct sockaddr *)&peer_addr, &peer_addr_len);
+		count = recvfrom(fd, buf, INTERCOM_MAX_PACKET_SIZE, 0, (struct sockaddr *)&peer_addr, &peer_addr_len);
 
 		if (count == -1) {
 			// If errno == EAGAIN, that means we have read all data. So go back to the main loop.
@@ -89,5 +90,7 @@ void intercom_handle_in(intercom_ctx *ctx, int fd) {
 
 		intercom_handle_packet(ctx, buf, count, &peer, port);
 	}
+
+	free(buf);
 }
 
