@@ -16,5 +16,5 @@ typedef struct {
 
 void opus_init_encoder(opuscodec_ctx *ctx, int mss, size_t samples, size_t channels);
 void encode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk);
-void opus_init_decoder(opuscodec_ctx *ctx, size_t samples, size_t channels);
+int opus_init_decoder(opuscodec_ctx *ctx, size_t samples, size_t channels);
 void decode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk);

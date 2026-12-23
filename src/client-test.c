@@ -27,6 +27,7 @@
 #include "alloc.h"
 #include "error.h"
 #include "intercom_client.h"
+#include "opuscodec.h"
 #include "snapcast.h"
 #include "socket.h"
 #include "stream.h"
@@ -254,7 +255,36 @@ int audio_chunk_with_zero_duration_is_dropped() {
 	return 0;
 }
 
+int opus_decode_failure_does_not_kill_the_process() {
+	opuscodec_ctx ctx = {};
+
+	// decoder creation fails for out-of-range sample rates; must not exit()
+	uint8_t payload[100] = {0x41};
+	pcmChunk c = {.samples = 3, .channels = 2, .frame_size = 2, .size = sizeof(payload), .data = snap_alloc(sizeof(payload)), .codec = CODEC_OPUS};
+	memcpy(c.data, payload, sizeof(payload));
+	decode_opus_handle(&ctx, &c);
+	_assert(c.codec == CODEC_PCM);
+	_assert(c.data != NULL);
+	free(c.data);
+
+	// zero-size chunk must not exit() either
+	ctx = (opuscodec_ctx){};
+	memset(&c, 0, sizeof(c));
+	c.samples = 48000;
+	c.channels = 2;
+	c.frame_size = 2;
+	c.codec = CODEC_OPUS;
+	c.data = snap_alloc(1);
+	decode_opus_handle(&ctx, &c);
+	_assert(c.codec == CODEC_PCM);
+	_assert(c.data != NULL);
+	free(c.data);
+
+	return 0;
+}
+
 int all_tests() {
+	_verify(opus_decode_failure_does_not_kill_the_process);
 	_verify(audio_chunk_with_zero_duration_is_dropped);
 	_verify(pqueue);
 	_verify(clientid_check);

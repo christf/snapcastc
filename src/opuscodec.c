@@ -10,33 +10,45 @@
 // opus knows of audio chunks of up to 120 milliseconds.
 #define OPUS_MAX_CHUNK_LENGTH_MS 120
 
+static void substitute_silence(pcmChunk *chunk) {
+	free(chunk->data);
+	pcmChunk empty = {
+	    .samples = chunk->samples, .channels = chunk->channels, .frame_size = chunk->frame_size,
+	};
+	get_emptychunk(&empty, 5);
+
+	chunk->data = empty.data;
+	chunk->size = empty.size;
+	chunk->codec = CODEC_PCM;
+}
+
 void decode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk) {
+	if (!chunk)
+		return;
+	if (!chunk->channels || !chunk->frame_size || !chunk->size || !chunk->data) {
+		log_error("cannot decode opus chunk: empty chunk received from network\n");
+		substitute_silence(chunk);
+		return;
+	}
+
 	if (!ctx->decoder) {
 		log_verbose("initializing opus codec\n");
-		opus_init_decoder(ctx, chunk->samples, chunk->channels);
+		if (opus_init_decoder(ctx, chunk->samples, chunk->channels) != 0) {
+			log_error("cannot decode opus chunk: decoder init failed for samples %u channels %d\n", chunk->samples, chunk->channels);
+			substitute_silence(chunk);
+			return;
+		}
 	}
 
 	log_debug("Decoding opus data for chunk\n");
-
-	if (!chunk || !chunk->channels || !chunk->frame_size || !chunk->size || !chunk->data) {
-		exit_error("chunk empty, cannot decode. This is a bug\n");
-	}
 
 	int MAX_FRAMES = chunk->samples * OPUS_MAX_CHUNK_LENGTH_MS / 1000;
 	uint8_t *out = snap_alloc(MAX_FRAMES * chunk->channels * chunk->frame_size);
 	int frames = opus_decode(ctx->decoder, chunk->data, chunk->size, (opus_int16 *)out, MAX_FRAMES, 0);
 	if (frames <= 0) {
 		free(out);
-		free(chunk->data);
-		pcmChunk empty = {
-		    .samples = chunk->samples, .channels = chunk->channels, .frame_size = chunk->frame_size,
-		};
-		get_emptychunk(&empty, 5);
-
 		log_error("decoder failed: %s\n", opus_strerror(frames));
-		chunk->data = empty.data;
-		chunk->size = empty.size;
-		chunk->codec = CODEC_PCM;
+		substitute_silence(chunk);
 	} else {
 		free(chunk->data);
 		chunk->size = frames * chunk->channels * chunk->frame_size;
@@ -68,12 +80,15 @@ void encode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk) {
 	log_debug("encode happened, adjusting chunk size: %d\n", chunk->size);
 }
 
-void opus_init_decoder(opuscodec_ctx *ctx, size_t samples, size_t channels) {
+int opus_init_decoder(opuscodec_ctx *ctx, size_t samples, size_t channels) {
 	int err = 0;
 	ctx->decoder = opus_decoder_create(samples, channels, &err);
 	if (err < 0) {
-		exit_error("failed to create decoder: %s\n", opus_strerror(err));
+		log_error("failed to create decoder: %s\n", opus_strerror(err));
+		ctx->decoder = NULL;
+		return -1;
 	}
+	return 0;
 }
 
 void opus_init_encoder(opuscodec_ctx *ctx, int mss, size_t samples, size_t channels) {
