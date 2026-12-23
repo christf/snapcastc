@@ -428,16 +428,16 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 	size_t this_seqno = ntohl(packet->hdr.nonce);
 	remove_request(this_seqno);  // we received the packet all right. Let's not request it again.
 
-	// when buffer is empty, it may not have been initialized and thus the server may have adjusted its chunk size.
 	log_debug("handling audio data\n");
+	int chunk_ms = chunk_getduration_ms(chunk);
+	if (chunk_ms <= 0) {
+		log_error("dropping audio packet: chunk duration is %d ms\n", chunk_ms);
+		free(chunk->data);
+		free(chunk);
+		return false;
+	}
+	// when buffer is empty, it may not have been initialized and thus the server may have adjusted its chunk size.
 	if (!(ctx->receivebuffer && ctx->receivebuffer->capacity)) {
-		int chunk_ms = chunk_getduration_ms(chunk);
-		if (chunk_ms <= 0) {
-			log_error("dropping audio packet: chunk duration is %d ms\n", chunk_ms);
-			free(chunk->data);
-			free(chunk);
-			return false;
-		}
 		log_error("buffer not initialized. Old size: %lu\n", ctx->receivebuffer ? ctx->receivebuffer->capacity : 0);
 		realloc_intercom_buffer_when_required(ctx, ntohs(packet->bufferms), chunk_ms);
 	}

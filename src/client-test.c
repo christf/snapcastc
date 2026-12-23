@@ -201,7 +201,61 @@ int malformed_intercom_packets() {
 	return 0;
 }
 
+static size_t make_audio_packet(uint8_t *packet, uint32_t seq, uint32_t samples, uint8_t channels, uint8_t frame_size,
+				uint16_t size, uint8_t codec) {
+	memset(packet, 0, 2048);
+	packet[0] = PACKET_FORMAT_VERSION;
+	packet[1] = AUDIO_DATA;
+	uint16_t cid = htons(1);
+	memcpy(&packet[2], &cid, sizeof(cid));
+	uint32_t nonce = htonl(seq);
+	memcpy(&packet[4], &nonce, sizeof(nonce));
+	uint16_t bufferms = htons(1000);
+	memcpy(&packet[8], &bufferms, sizeof(bufferms));
+	uint32_t sec = htonl((uint32_t)time(NULL) + 10000);
+	memcpy(&packet[10], &sec, sizeof(sec));
+	uint32_t s = htonl(samples);
+	memcpy(&packet[18], &s, sizeof(s));
+	packet[22] = frame_size;
+	packet[23] = channels;
+	uint16_t sz = htons(size);
+	memcpy(&packet[24], &sz, sizeof(sz));
+	packet[26] = codec;
+	memset(&packet[27], 0xAA, size);
+	return 27 + size;
+}
+
+int audio_chunk_with_zero_duration_is_dropped() {
+	intercom_ctx ctx = {};
+	VECTOR_INIT(ctx.recent_packets);
+	VECTOR_INIT(ctx.missing_packets);
+	ctx.nodeid = 1;
+	snapctx.alsaplayer_ctx.initialized = true;
+	snapctx.alsaplayer_ctx.frame_size = 2;
+	snapctx.alsaplayer_ctx.channels = 2;
+	snapctx.alsaplayer_ctx.rate = 48000;
+
+	struct in6_addr peer = {};
+	uint8_t packet[2048];
+
+	// a valid 10 ms chunk initializes the receive buffer
+	size_t len = make_audio_packet(packet, 1, 48000, 2, 2, 1920, CODEC_PCM);
+	intercom_handle_packet(&ctx, packet, len, &peer, 1780);
+	_assert(ctx.receivebuffer && ctx.receivebuffer->size == 1);
+
+	// a chunk whose duration truncates to 0 ms must be dropped even with an initialized buffer;
+	// previously it was enqueued and reached adjust_speed() with duration 0
+	len = make_audio_packet(packet, 2, 48000, 2, 2, 8, CODEC_PCM);
+	intercom_handle_packet(&ctx, packet, len, &peer, 1780);
+	_assert(ctx.receivebuffer->size == 1);
+
+	VECTOR_FREE(ctx.recent_packets);
+	VECTOR_FREE(ctx.missing_packets);
+	return 0;
+}
+
 int all_tests() {
+	_verify(audio_chunk_with_zero_duration_is_dropped);
 	_verify(pqueue);
 	_verify(clientid_check);
 	_verify(malformed_intercom_packets);
