@@ -125,6 +125,52 @@ int parse_streaminfo() {
 	return 0;
 }
 
+int parse_streaminfo_flac() {
+	char optarg[1024];
+	stream s = {};
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:16:2");
+
+	if (!stream_parse(&s, optarg))
+		FAIL();
+	if (s.protocol != PIPE)
+		FAIL();
+	if (strcmp(s.inputpipe.fname, "/tmp/snapfifo"))
+		FAIL();
+	if (strcmp(s.name, "default"))
+		FAIL();
+	if (s.inputpipe.read_ms != 20)
+		FAIL();
+	if (s.codec != FLAC)
+		FAIL();
+	if (s.inputpipe.samples != 44100)
+		FAIL();
+	if (s.inputpipe.samplesize != 2)
+		FAIL();
+	if (s.inputpipe.channels != 2)
+		FAIL();
+
+	return 0;
+}
+
+int parse_streaminfo_flac_rejects_non_16bit() {
+	char optarg[1024];
+	stream s = {};
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:24:2");
+	if (stream_parse(&s, optarg))
+		FAIL();
+	return 0;
+}
+
+int parse_streaminfo_pcm_rejects_oversized_chunk() {
+	char optarg[1024];
+	stream s = {};
+	// 48000*2*2*400/1000 = 76800 > UINT16_MAX
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=400&codec=pcm&name=default&sampleformat=48000:16:2");
+	if (stream_parse(&s, optarg))
+		FAIL();
+	return 0;
+}
+
 int flac_roundtrip() {
 	flaccodec_ctx ctx = {};
 	const unsigned rates[] = {44100, 48000};
@@ -287,6 +333,9 @@ int malformed_intercom_packets() {
 int all_tests() {
 	_verify(test_vector_init);
 	_verify(parse_streaminfo);
+	_verify(parse_streaminfo_flac);
+	_verify(parse_streaminfo_flac_rejects_non_16bit);
+	_verify(parse_streaminfo_pcm_rejects_oversized_chunk);
 	_verify(pcmchunk_header);
 	_verify(malformed_intercom_packets);
 	_verify(flac_roundtrip);

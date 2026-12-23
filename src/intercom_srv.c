@@ -113,8 +113,7 @@ bool intercom_stop_client(intercom_ctx *ctx, const client_t *client) {
 
 /** send chunk to all clients that are currently active
  */
-void intercom_send_audio(intercom_ctx *ctx, stream *s) {
-	pcmChunk *chunk = &(s->inputpipe.chunk);
+void intercom_send_audio(intercom_ctx *ctx, stream *s, pcmChunk *chunk) {
 	uint8_t packet[sizeof(intercom_packet_audio) + CHUNK_HEADER_SIZE + chunk->size];
 
 	ssize_t packet_len;

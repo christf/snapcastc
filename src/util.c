@@ -99,6 +99,8 @@ const char *print_codec(int codec) {
 		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "pcm");
 	else if (codec == OPUS)
 		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "opus");
+	else if (codec == FLAC)
+		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "flac");
 	else
 		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "unknown");
 	return strbuffer[str_bufferoffset];
