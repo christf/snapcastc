@@ -27,6 +27,7 @@
 #include "alloc.h"
 #include "alsaplayer.h"
 #include "error.h"
+#include "intercom_client.h"
 #include "pcmchunk.h"
 #include "snapcast.h"
 #include "syscallwrappers.h"
@@ -34,7 +35,6 @@
 #include "util.h"
 #include "vector.h"
 #include "version.h"
-#include "intercom_client.h"
 
 #define SIGTERM_MSG "Exiting.\n"
 
@@ -85,15 +85,18 @@ int alsa_get_fd_amount() {
 }
 
 void resume_polling(void *d) {
-	struct pollfd *fds = (struct pollfd*)d;
+	struct pollfd *fds = (struct pollfd *)d;
 	fds->fd = snapctx.intercom_ctx.fd;
 }
 
+#define ALSA_POLLFD_SLACK 8
+
 void loop() {
-	int fd_index = 0;
-	fd_index += alsa_get_fd_amount();
-	struct pollfd fds[fd_index + 2];  // allocate fds for alsa events
-	snapctx.alsaplayer_ctx.main_poll_fd = fds;  // alsa fds must be the first
+	int fd_index = alsa_get_fd_amount();
+	int fd_capacity = fd_index + ALSA_POLLFD_SLACK + 2;
+	struct pollfd *fds = snap_alloc(fd_capacity * sizeof(*fds));  // allocate fds for alsa events
+	snapctx.alsaplayer_ctx.main_poll_fd = fds;		      // alsa fds must be the first
+	snapctx.alsaplayer_ctx.main_poll_fd_capacity = fd_index + ALSA_POLLFD_SLACK;
 
 	// Alsa will be initialized when first packets arrive.
 	for (int i = 0; i < fd_index; i++) {
@@ -138,14 +141,14 @@ void loop() {
 					} else if ((fds[i].revents & POLLIN) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
 						log_debug("intercom ready for IO\n");
 						intercom_handle_in(&snapctx.intercom_ctx, fds[i].fd);
-					} else if (( fds[i].revents & POLLERR) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
+					} else if ((fds[i].revents & POLLERR) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
 						log_error("Error on network layer, could not reach server. Re-initializing.\n");
 						intercom_uninit(&snapctx.intercom_ctx);
 						alsaplayer_uninit(&snapctx.alsaplayer_ctx);
-						post_task(&snapctx.taskqueue_ctx, 1, 0, intercom_reinit, NULL, (void*)&snapctx.intercom_ctx);
-					} else if (( fds[i].revents & POLLNVAL) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
-						fds[fd_index-1].fd = -1;
-						post_task(&snapctx.taskqueue_ctx, 1, 0, resume_polling, NULL, &fds[fd_index-1]);
+						post_task(&snapctx.taskqueue_ctx, 1, 0, intercom_reinit, NULL, (void *)&snapctx.intercom_ctx);
+					} else if ((fds[i].revents & POLLNVAL) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
+						fds[fd_index - 1].fd = -1;
+						post_task(&snapctx.taskqueue_ctx, 1, 0, resume_polling, NULL, &fds[fd_index - 1]);
 					} else if ((fds[i].revents & POLLOUT) && (is_alsafd(fds[i].fd, &snapctx.alsaplayer_ctx))) {
 						log_debug("alsa device ready for IO\n");
 						alsaplayer_handle(&snapctx.alsaplayer_ctx);
@@ -160,7 +163,9 @@ void loop() {
 }
 
 void usage() {
-	puts("snapclient [-l | -H <servername> [-L <latency_ms>] [-p <serverport>] [-c <card>] [-m <mixer>] [-s <pcm name>] [-i <clientID>]  [-v] [-d] ] ");
+	puts(
+	    "snapclient [-l | -H <servername> [-L <latency_ms>] [-p <serverport>] [-c <card>] [-m <mixer>] [-s <pcm name>] [-i <clientID>]  [-v] "
+	    "[-d] ] ");
 	puts("");
 	puts("-l		list pcm devices");
 	puts("-L		set pcm latency");
@@ -227,7 +232,7 @@ int main(int argc, char *argv[]) {
 			case 'i':
 				errno = 0;
 				snapctx.intercom_ctx.nodeid = strtoul(optarg, NULL, 10);
-				if (errno == ERANGE || (errno != 0 && snapctx.intercom_ctx.nodeid == 0 ) || snapctx.intercom_ctx.nodeid == 0 )
+				if (errno == ERANGE || (errno != 0 && snapctx.intercom_ctx.nodeid == 0) || snapctx.intercom_ctx.nodeid == 0)
 					exit_errno("unable to parse parameter for -i (%s)", optarg);
 				break;
 			case 'H':

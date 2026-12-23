@@ -1,9 +1,9 @@
 #include "alsaplayer.h"
 #include "alloc.h"
+#include "intercom_client.h"
 #include "snapcast.h"
 #include "syscallwrappers.h"
 #include "util.h"
-#include "intercom_client.h"
 
 #include <alsa/asoundlib.h>
 #include <math.h>
@@ -199,7 +199,7 @@ void alsaplayer_handle(alsaplayer_ctx *ctx) {
 
 	if (ret == 0) {
 		log_error("end of data\n");
-	} else if (ret == -1) {  // dropping chunk
+	} else if (ret == -1) {	 // dropping chunk
 		return;
 	}
 
@@ -285,7 +285,6 @@ void alsaplayer_pcm_list() {
 }
 
 void alsaplayer_remove_task(alsaplayer_ctx *ctx) {
-
 	if (ctx->close_task) {
 		drop_task(&snapctx.taskqueue_ctx, ctx->close_task);
 	}
@@ -305,28 +304,37 @@ void alsaplayer_uninit(alsaplayer_ctx *ctx) {
 	snd_config_update_free_global();
 	ctx->initialized = ctx->playing = false;
 	free(ctx->ufds);
+	ctx->ufds = NULL;
 	free(ctx->params);
+	ctx->params = NULL;
+	ctx->pcm_handle = NULL;
 
 	if (ctx->main_poll_fd)
-		for (int i = 0; i < ctx->pollfd_count; ++i) {
+		for (int i = 0; i < ctx->pollfd_count && i < ctx->main_poll_fd_capacity; ++i) {
 			log_verbose("uninitializing alsa fd %d on index %d\n", ctx->main_poll_fd[i].fd, i);
 			ctx->main_poll_fd[i].fd = -(ctx->main_poll_fd[i]).fd;
 		}
-	if (ctx->close_task)
+	if (ctx->close_task) {
 		drop_task(&snapctx.taskqueue_ctx, ctx->close_task);
-
-	ctx = NULL;
+		ctx->close_task = NULL;
+	}
 }
 
 void init_alsafd(alsaplayer_ctx *ctx) {
+	if (!ctx->main_poll_fd || ctx->pollfd_count > ctx->main_poll_fd_capacity) {
+		log_error("ALSA requires %d poll descriptors but only %d slots are available\n", ctx->pollfd_count, ctx->main_poll_fd_capacity);
+		alsaplayer_uninit(ctx);
+		return;
+	}
 	int err = 0;
 	if ((err = snd_pcm_poll_descriptors(ctx->pcm_handle, ctx->main_poll_fd, ctx->pollfd_count)) < 0) {
-		exit_error("Unable to obtain ALSA poll descriptors for audio playback: %s\n", snd_strerror(err));
+		log_error("Unable to obtain ALSA poll descriptors for audio playback: %s\n", snd_strerror(err));
+		alsaplayer_uninit(ctx);
 	}
 }
 
 void mixer_init(alsaplayer_ctx *ctx) {
-	snd_mixer_open(&ctx->mixer_handle, 0);  // mode is unused => setting 0
+	snd_mixer_open(&ctx->mixer_handle, 0);	// mode is unused => setting 0
 	snd_mixer_attach(ctx->mixer_handle, ctx->card);
 	snd_mixer_selem_register(ctx->mixer_handle, NULL, NULL);
 	snd_mixer_load(ctx->mixer_handle);
@@ -344,7 +352,6 @@ void mixer_init(alsaplayer_ctx *ctx) {
 		log_error("could not initialize mixer %s. Continuing with bogus volume values. You will not be able to control the volume\n.",
 			  ctx->mixer);
 	}
-
 }
 
 void mixer_uninit(alsaplayer_ctx *ctx) {
@@ -422,8 +429,14 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 		snd_pcm_format = SND_PCM_FORMAT_S24_LE;
 	else if (ctx->frame_size == 4)
 		snd_pcm_format = SND_PCM_FORMAT_S32_LE;
-	else
-		exit_error("unsupported format: frame_size %lu\n", ctx->frame_size);
+	else {
+		log_error("unsupported format: frame_size %lu\n", ctx->frame_size);
+		free(ctx->params);
+		ctx->params = NULL;
+		snd_pcm_close(ctx->pcm_handle);
+		ctx->pcm_handle = NULL;
+		return;
+	}
 
 	if ((pcm = snd_pcm_hw_params_set_format(ctx->pcm_handle, ctx->params, snd_pcm_format)) < 0)
 		log_error("ERROR: Can't set format. %s\n", snd_strerror(pcm));
@@ -506,4 +519,3 @@ bool is_alsafd(const int fd, const alsaplayer_ctx *ctx) {
 
 	return false;
 }
-

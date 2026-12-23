@@ -62,6 +62,7 @@ typedef struct {
 	snd_mixer_selem_id_t *sid;
 
 	int pollfd_count;
+	int main_poll_fd_capacity;
 	struct pollfd *ufds;
 	struct pollfd *main_poll_fd;
 
@@ -82,7 +83,7 @@ void alsaplayer_handle(alsaplayer_ctx *ctx);
 void alsaplayer_init(alsaplayer_ctx *ctx);
 void alsaplayer_uninit(alsaplayer_ctx *ctx);
 void alsaplayer_remove_task(alsaplayer_ctx *ctx);
-void init_alsafd();
+void init_alsafd(alsaplayer_ctx *ctx);
 uint8_t obtain_volume(alsaplayer_ctx *ctx);
 void alsaplayer_pcm_list();
 void adjustVolume(alsaplayer_ctx *ctx, uint8_t volume);
