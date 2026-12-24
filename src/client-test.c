@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "alsaplayer.h"
 #include "intercom_client.h"
 #include "opuscodec.h"
 #include "snapcast.h"
@@ -283,7 +284,21 @@ int opus_decode_failure_does_not_kill_the_process() {
 	return 0;
 }
 
+int alsaplayer_init_with_bogus_device_does_not_crash() {
+	alsaplayer_ctx ctx = {};
+	ctx.pcm.name = "snapcast-test-bogus-device-does-not-exist";
+	ctx.channels = 2;
+	ctx.frame_size = 2;
+	ctx.rate = 48000;
+
+	alsaplayer_init(&ctx);
+	_assert(!ctx.initialized);
+	_assert(!ctx.pcm_handle);
+	return 0;
+}
+
 int all_tests() {
+	_verify(alsaplayer_init_with_bogus_device_does_not_crash);
 	_verify(opus_decode_failure_does_not_kill_the_process);
 	_verify(audio_chunk_with_zero_duration_is_dropped);
 	_verify(pqueue);

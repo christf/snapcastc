@@ -174,7 +174,7 @@ int getchunk(pcmChunk *p, size_t delay_frames) {
 }
 
 void alsaplayer_handle(alsaplayer_ctx *ctx) {
-	unsigned int pcm;
+	int pcm;
 	snd_pcm_sframes_t delayp = 0;
 	pcmChunk chunk = {};
 	// initialize chunk. This will only be used if empty chunks are generated because of timing issues
@@ -384,7 +384,8 @@ void adjustVolume(alsaplayer_ctx *ctx, uint8_t volume) {
 }
 
 void alsaplayer_init(alsaplayer_ctx *ctx) {
-	unsigned int pcm, tmp;
+	int pcm;
+	unsigned int tmp;
 	snd_pcm_uframes_t buffer_size;
 	int err;
 
@@ -401,8 +402,10 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 	int buff_size;
 
 	ctx->pcm_handle = NULL;
-	if ((pcm = snd_pcm_open(&ctx->pcm_handle, ctx->pcm.name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0)
+	if ((pcm = snd_pcm_open(&ctx->pcm_handle, ctx->pcm.name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) {
 		log_error("ERROR: Cannot open \"%s\" PCM device. %s\n", ctx->pcm.name, snd_strerror(pcm));
+		return;
+	}
 
 	snd_pcm_hw_params_malloc(&ctx->params);
 	snd_pcm_hw_params_any(ctx->pcm_handle, ctx->params);
@@ -439,8 +442,14 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 	snd_pcm_hw_params_set_period_time_near(ctx->pcm_handle, ctx->params, &tmp, 0);
 	snd_pcm_hw_params_set_buffer_time_near(ctx->pcm_handle, ctx->params, &buffer_time, 0);
 
-	if ((pcm = snd_pcm_hw_params(ctx->pcm_handle, ctx->params)) < 0)
+	if ((pcm = snd_pcm_hw_params(ctx->pcm_handle, ctx->params)) < 0) {
+		// the hardware rejected the requested format: continuing would read
+		// uninitialized period/buffer values below and misconfigure the device
 		log_error("ERROR: Can't set hardware parameters. %s\n", snd_strerror(pcm));
+		snd_pcm_close(ctx->pcm_handle);
+		ctx->pcm_handle = NULL;
+		return;
+	}
 
 	log_verbose("PCM name: '%s'\n", snd_pcm_name(ctx->pcm_handle));
 	log_verbose("PCM state: %s\n", snd_pcm_state_name(snd_pcm_state(ctx->pcm_handle)));
