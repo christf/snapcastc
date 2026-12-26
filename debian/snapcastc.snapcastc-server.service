@@ -1,6 +1,7 @@
 [Unit]
 Description=SnapCastC Server
-After=network.target
+After=network-online.target
+Wants=network-online.target
 
 [Service]
 EnvironmentFile=-/etc/default/snapcastc
@@ -9,6 +10,31 @@ ExecReload=/bin/kill -HUP $MAINPID
 KillMode=process
 Restart=on-failure
 RestartPreventExitStatus=255
+RestartSec=15s
+
+NoNewPrivileges=true
+PrivateTmp=no
+PrivateDevices=yes
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/tmp/snapfifo
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+CPUQuota=150%
+MemoryMax=512M
+TasksMax=128
 
 [Install]
 WantedBy=multi-user.target
