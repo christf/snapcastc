@@ -29,8 +29,40 @@ jobs:
             git config --global --add safe.directory /snapcastc &&
             ./scripts/ci_clang_format.sh ${{ github.base_ref }}"
 
+  static-analysis:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install analysis tools
+        run: sudo apt-get update && sudo apt-get install -y clang-tidy cppcheck clang-tools
+      - name: Strict warnings and static analysis
+        run: ./scripts/ci_static_analysis.sh
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install fuzz toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang llvm libclang-rt-dev
+      - name: Run fuzz smoke on generated seeds
+        run: FUZZ_SECONDS=10 FUZZ_JOBS=2 BUILD=/tmp/snapcastc-fuzz-ci ./scripts/fuzz.sh all
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install fuzz toolchain
+        run: sudo apt-get update && sudo apt-get install -y clang llvm libclang-rt-dev
+      - name: Measure fuzz coverage
+        run: COVERAGE_SECONDS=15 BUILD=/tmp/snapcastc-coverage-ci ./scripts/ci_coverage.sh
+      - name: Upload coverage reports
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-coverage
+          path: /tmp/snapcastc-coverage-ci/*-coverage.txt
+
   package:
-    needs: build-test
+    needs: [build-test, static-analysis, fuzz-smoke, coverage]
     if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     environment: packagecloud
