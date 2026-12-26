@@ -75,9 +75,21 @@ grep -a "samples: 48000" "$tmp/client.log" | head
 ## Fuzzing
 Requires clang with libFuzzer:
 ```sh
-FUZZ_SECONDS=60 scripts/fuzz.sh both
+FUZZ_SECONDS=60 scripts/fuzz.sh all
+FUZZ_MSAN=1 FUZZ_SECONDS=30 scripts/fuzz.sh all
+FUZZ_SCALE_SECONDS=600 FUZZ_JOBS=4 scripts/fuzz-scale.sh
+COVERAGE_SECONDS=60 scripts/ci_coverage.sh
 ```
 `fuzz-client` and `fuzz-server` run ASAN/UBSAN against separate client/server UDP entry points using seeds in `fuzz/corpus_client` and `fuzz/corpus_server`.
+`fuzz-codec` exercises FLAC/Opus encode/decode, `chunk_decode`, `stream_parse`, JSON-RPC parsing, and `inputpipe_handle` using seeds in `fuzz/corpus_codec` and `fuzz/intercom.dict`.
+All harnesses drive `obtainsystime()` and the taskqueue clock from a deterministic per-input value via `fuzz/fuzz_clock.c`.
+MSan builds stub `snd_pcm_open` to avoid uninstrumented system libasound and unpoison buffers written by uninstrumented libFLAC/libopus.
+
+## Static analysis
+```sh
+BUILD_DIR=/tmp/snapcastc-static-build scripts/ci_static_analysis.sh
+```
+Runs the strict warning build and unit tests, curated `clang-tidy` checks, `cppcheck`, and `scan-build`.
 
 ## Formatting
 ```sh
