@@ -77,7 +77,7 @@ int tests_run = 0;
 		}                                                            \
 	} while (0)
 
-int pqueue() {
+int pqueue(void) {
 	pcmChunk c1, c2, c3, c4, c5 = {};
 	pcmChunk *t;
 	PQueue *receivebuffer = pqueue_new(receivebuffer_cmp, 40);
@@ -118,7 +118,7 @@ int pqueue() {
 	return 0;
 }
 
-int clientid_check() {
+int clientid_check(void) {
 	intercom_ctx ctx = {};
 	VECTOR_INIT(ctx.recent_packets);
 	ctx.nodeid = 42;
@@ -137,11 +137,12 @@ int clientid_check() {
 	pkt.hdr.clientid = htons(42);
 	intercom_handle_packet(&ctx, (uint8_t *)&pkt, sizeof(pkt), NULL, 0);
 	_assert(VECTOR_LEN(ctx.recent_packets) == 1);
+	VECTOR_FREE(ctx.recent_packets);
 
 	return 0;
 }
 
-int malformed_intercom_packets() {
+int malformed_intercom_packets(void) {
 	intercom_ctx ctx = {};
 	VECTOR_INIT(ctx.recent_packets);
 	struct in6_addr peer = {};
@@ -227,7 +228,7 @@ static size_t make_audio_packet(uint8_t *packet, uint32_t seq, uint32_t samples,
 	return 27 + size;
 }
 
-int audio_chunk_with_zero_duration_is_dropped() {
+int audio_chunk_with_zero_duration_is_dropped(void) {
 	intercom_ctx ctx = {};
 	VECTOR_INIT(ctx.recent_packets);
 	VECTOR_INIT(ctx.missing_packets);
@@ -256,7 +257,7 @@ int audio_chunk_with_zero_duration_is_dropped() {
 	return 0;
 }
 
-int opus_decode_failure_does_not_kill_the_process() {
+int opus_decode_failure_does_not_kill_the_process(void) {
 	opuscodec_ctx ctx = {};
 
 	// decoder creation fails for out-of-range sample rates; must not exit()
@@ -285,7 +286,7 @@ int opus_decode_failure_does_not_kill_the_process() {
 	return 0;
 }
 
-int alsaplayer_init_with_bogus_device_does_not_crash() {
+int alsaplayer_init_with_bogus_device_does_not_crash(void) {
 	alsaplayer_ctx ctx = {};
 	ctx.pcm.name = "snapcast-test-bogus-device-does-not-exist";
 	ctx.channels = 2;
@@ -298,9 +299,9 @@ int alsaplayer_init_with_bogus_device_does_not_crash() {
 	return 0;
 }
 
-int chunk_decode_flac() {
+int chunk_decode_flac(void) {
 	flaccodec_ctx ctx = {};
-	size_t bytes = 44100 * 20 / 1000 * 2 * 2;
+	size_t bytes = (size_t)44100 * 20 / 1000 * 2 * 2;
 
 	int16_t *pcm = snap_alloc(bytes);
 	for (size_t i = 0; i < bytes / 2; i++)
@@ -329,12 +330,13 @@ int chunk_decode_flac() {
 
 	free(chunk.data);
 	free(pcm);
+	flaccodec_ctx_free(&ctx);
 	return 0;
 }
 
-int chunk_getduration_flac() {
+int chunk_getduration_flac(void) {
 	flaccodec_ctx ctx = {};
-	size_t bytes = 44100 * 20 / 1000 * 2 * 2;
+	size_t bytes = (size_t)44100 * 20 / 1000 * 2 * 2;
 
 	int16_t *pcm = snap_alloc(bytes);
 	for (size_t i = 0; i < bytes / 2; i++)
@@ -360,6 +362,7 @@ int chunk_getduration_flac() {
 
 	free(chunk.data);
 	free(pcm);
+	flaccodec_ctx_free(&ctx);
 	return 0;
 }
 
@@ -408,6 +411,8 @@ int all_tests(void) {
 }
 
 int main(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
 	snapctx.verbose = true;
 	snapctx.debug = true;
 	int result = all_tests();
