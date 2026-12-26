@@ -107,7 +107,7 @@ int assemble_hello(uint8_t *packet) {
 
 static struct gaicb *dns_req[1];
 
-int obtain_ip_from_getaddr(struct in6_addr *res) {
+void obtain_ip_from_getaddr(struct in6_addr *res) {
 	struct addrinfo *resi = dns_req[0]->ar_result;
 	struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)resi->ai_addr;
 	memcpy(res->s6_addr, &s6->sin6_addr, sizeof(struct in6_addr));
@@ -153,6 +153,7 @@ void hello_task(void *d) {
 				intercom_reinit(ictx);
 				return;
 			}
+			__attribute__((fallthrough));
 
 		default:
 			if (!!ret) {
@@ -171,16 +172,11 @@ void hello_task(void *d) {
 
 	hello->hdr.nonce = get_nonce(&nonce);
 
-	int packet_len = sizeof(hello->hdr);
-
-	packet_len += assemble_hello((void *)(&data->packet[packet_len]));
-
 	intercom_send_packet_unicast(&snapctx.intercom_ctx, data->recipient, (uint8_t *)data->packet, data->packet_len, snapctx.intercom_ctx.port);
 	data->ctx->hello_task = post_task(&snapctx.taskqueue_ctx, 1, 500, hello_task, NULL, data);
 }
 
 struct timespec intercom_get_time_next_audiochunk(intercom_ctx *ctx) {
-	struct timespec ret = {};
 	pcmChunk *buf = pqueue_peek(ctx->receivebuffer);
 	return chunk_get_play_at(buf);
 }
@@ -217,13 +213,15 @@ bool intercom_peeknextaudiochunk(intercom_ctx *ctx, pcmChunk **ret) {
 }
 
 bool intercom_hello(intercom_ctx *ctx, const struct in6_addr *recipient, const int port) {
+	(void)port;
 	struct intercom_task *data = snap_alloc0(sizeof(struct intercom_task));
 
 	data->packet_len = sizeof(intercom_packet_op) + sizeof(tlv_hello);
 	data->packet = snap_alloc(data->packet_len);
 
 	log_verbose("intercom hello nonce: %lu\n", nonce);
-	assemble_header(&((intercom_packet_op *)data->packet)->hdr, CLIENT_OPERATION, &nonce, ctx->nodeid);
+	data->packet_len = assemble_header(&((intercom_packet_op *)data->packet)->hdr, CLIENT_OPERATION, &nonce, ctx->nodeid);
+	data->packet_len += assemble_hello(&data->packet[data->packet_len]);
 
 	if (recipient) {
 		data->recipient = snap_alloc_aligned(sizeof(struct in6_addr), 16);
@@ -239,10 +237,11 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 	uint8_t type, *packetpointer;
 
 	while (currentoffset < packet_len) {
+		size_t remaining = (size_t)(packet_len - currentoffset);
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
-		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
-		    packetpointer[1] > packet_len - currentoffset || (type == CLIENT_VOLUME && packetpointer[1] < sizeof(tlv_volume))) {
+		if (remaining < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) || packetpointer[1] > remaining ||
+		    (type == CLIENT_VOLUME && packetpointer[1] < sizeof(tlv_volume))) {
 			log_error("dropping malformed server operation segment at offset %d\n", currentoffset);
 			break;
 		}
@@ -430,9 +429,10 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 	}
 
 	pcmChunk *chunk = snap_alloc(sizeof(pcmChunk));
-	pcmChunk *pchunk = (pcmChunk *)packetpointer;
+	pcmChunk pchunk = {};
+	memcpy(&pchunk, packetpointer, CHUNK_HEADER_SIZE);
 
-	chunk_copy_meta(chunk, pchunk);
+	chunk_copy_meta(chunk, &pchunk);
 	chunk_ntoh(chunk);
 
 	if (chunk->size > packet_len - currentoffset) {
@@ -547,7 +547,8 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 			snapctx.alsaplayer_ctx.rate = chunk->samples;
 
 			alsaplayer_init(&snapctx.alsaplayer_ctx);
-			init_alsafd(&snapctx.alsaplayer_ctx);
+			if (snapctx.alsaplayer_ctx.initialized)
+				init_alsafd(&snapctx.alsaplayer_ctx);
 		}
 		return true;
 	} else {

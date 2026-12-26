@@ -28,7 +28,7 @@ PQueue *pqueue_new(int (*cmp)(const void *d1, const void *d2), size_t capacity) 
 	res = snap_alloc(sizeof(*res));
 	res->cmp = cmp;
 	/* The inner representation of data inside the queue is an array of void* */
-	res->data = snap_alloc(capacity * sizeof(*(res->data)));
+	res->data = (void **)snap_alloc(capacity * sizeof(*(res->data)));
 	res->size = 0;
 	res->capacity = capacity;
 	return (res);
@@ -43,10 +43,9 @@ void pqueue_delete(PQueue *q) {
 		return;
 	}
 	log_debug("pqueue delete\n");
-	free(q->data);
+	free((void *)q->data);
 	q->data = NULL;
 	free(q);
-	q = NULL;
 }
 
 /**

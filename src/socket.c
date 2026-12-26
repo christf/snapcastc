@@ -64,14 +64,16 @@ void jsonrpc_buildresult(json_object *in, int id, json_object *result) {
 	json_object_object_add(in, "result", result);
 }
 
-void client_status(json_object *in) {}
+void client_status(json_object *in) { (void)in; }
 
 bool group_get_muted(stream *s) {
+	(void)s;
 	// TODO implement me
 	return false;
 }
 
 const char *group_get_id(stream *s) {
+	(void)s;
 	// TODO implement me
 	return "2427bc26-e219-8d33-901c-20493f46eb42";
 }
@@ -136,7 +138,7 @@ void json_add_group(json_object *out, stream *s) {
 void json_add_groups(json_object *out) {
 	json_object *groups = json_object_new_array();
 
-	for (int i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
+	for (size_t i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
 		stream *s = &VECTOR_INDEX(snapctx.streams, i);
 		json_object *group = json_object_new_object();
 		json_add_group(group, s);
@@ -308,8 +310,8 @@ bool handle_client_setvolume(jsonrpc_request *request, int fd) {
 	json_object *mute = NULL;
 	json_object *vol_percent = NULL;
 	bool bool_result = false;
-	int volume_int;
-	bool muted;
+	int volume_int = 0;
+	bool muted = false;
 
 	for (int i = VECTOR_LEN(request->parameters) - 1; i >= 0; --i) {
 		parameter *p = &VECTOR_INDEX(request->parameters, i);
@@ -412,6 +414,7 @@ int handle_line(socketclient *sc) {
 }
 
 int socket_handle_client(socket_ctx *ctx, socketclient *sc) {
+	(void)ctx;
 	int len = 0;
 
 	log_debug("handling client\n");

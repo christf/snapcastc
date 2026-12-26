@@ -56,13 +56,18 @@
 snapctx_t snapctx = {};
 
 void sig_term_handler(int signum, siginfo_t *info, void *ptr) {
+	(void)signum;
+	(void)info;
+	(void)ptr;
 	alsaplayer_remove_task(&snapctx.alsaplayer_ctx);
 	alsaplayer_uninit(&snapctx.alsaplayer_ctx);
-	write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG));
+	if (write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG)) < 0) {
+		_exit(EXIT_FAILURE);
+	}
 	_exit(EXIT_SUCCESS);
 }
 
-int alsa_get_fd_amount() {
+int alsa_get_fd_amount(void) {
 	int fd_amount;
 
 	alsaplayer_ctx aplay_tmp_ctx = {
@@ -91,7 +96,7 @@ void resume_polling(void *d) {
 
 #define ALSA_POLLFD_SLACK 8
 
-void loop() {
+void loop(void) {
 	int fd_index = alsa_get_fd_amount();
 	int fd_capacity = fd_index + ALSA_POLLFD_SLACK + 2;
 	struct pollfd *fds = snap_alloc(fd_capacity * sizeof(*fds));  // allocate fds for alsa events
@@ -162,7 +167,7 @@ void loop() {
 	}
 }
 
-void usage() {
+void usage(void) {
 	puts(
 	    "snapclient [-l | -H <servername> [-L <latency_ms>] [-p <serverport>] [-c <card>] [-m <mixer>] [-s <pcm name>] [-i <clientID>]  [-v] "
 	    "[-d] ] ");
@@ -174,7 +179,7 @@ void usage() {
 	puts("example: snapcast-client -H media -c hw:1 -m snapclient -s snapclient -i 2 -v");
 }
 
-void catch_sigterm() {
+void catch_sigterm(void) {
 	static struct sigaction _sigact;
 
 	memset(&_sigact, 0, sizeof(_sigact));
@@ -226,9 +231,13 @@ int main(int argc, char *argv[]) {
 			case 'l':
 				alsaplayer_pcm_list();
 				exit(EXIT_SUCCESS);
-			case 'p':
-				snapctx.intercom_ctx.port = atoi(optarg);
+			case 'p': {
+				long port = 0;
+				if (!parse_long(optarg, &port) || port < 1 || port > UINT16_MAX)
+					exit_error("invalid port for -p (%s)\n", optarg);
+				snapctx.intercom_ctx.port = (uint16_t)port;
 				break;
+			}
 			case 'i':
 				errno = 0;
 				snapctx.intercom_ctx.nodeid = strtoul(optarg, NULL, 10);
@@ -240,13 +249,17 @@ int main(int argc, char *argv[]) {
 				break;
 			case 'd':
 				snapctx.debug = true;
-			/* Falls through. */
+				__attribute__((fallthrough));
 			case 'v':
 				snapctx.verbose = true;
 				break;
-			case 'L':
-				snapctx.alsaplayer_ctx.latency_ms = atol(optarg);
+			case 'L': {
+				long latency = 0;
+				if (!parse_long(optarg, &latency) || latency < 0)
+					exit_error("invalid latency for -L (%s)\n", optarg);
+				snapctx.alsaplayer_ctx.latency_ms = latency;
 				break;
+			}
 			case 'h':
 			default:
 				usage();

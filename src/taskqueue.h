@@ -28,7 +28,7 @@ struct taskqueue {
 };
 
 /** Checks if an element is currently part of a priority queue */
-static inline bool taskqueue_linked(taskqueue_t *elem) { return elem->pprev; }
+static inline bool taskqueue_linked(taskqueue_t *elem) { return elem && elem->pprev; }
 
 void taskqueue_insert(taskqueue_t **queue, taskqueue_t *elem);
 void taskqueue_remove(taskqueue_t *elem);

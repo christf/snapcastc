@@ -35,4 +35,4 @@ void clientmgr_delete_client(const uint16_t clientid);
 void clientmgr_stop_clients(stream *s);
 bool clientmgr_client_setmute(client_t *client, bool mute);
 bool clientmgr_client_refreshvolume(client_t *client, uint8_t volume);
-void clientmgr_init();
+void clientmgr_init(void);

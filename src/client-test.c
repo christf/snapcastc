@@ -25,8 +25,8 @@
  */
 
 #include "alloc.h"
-#include "error.h"
 #include "alsaplayer.h"
+#include "error.h"
 #include "flaccodec.h"
 #include "intercom_client.h"
 #include "opuscodec.h"
@@ -204,8 +204,7 @@ int malformed_intercom_packets() {
 	return 0;
 }
 
-static size_t make_audio_packet(uint8_t *packet, uint32_t seq, uint32_t samples, uint8_t channels, uint8_t frame_size,
-				uint16_t size, uint8_t codec) {
+static size_t make_audio_packet(uint8_t *packet, uint32_t seq, uint32_t samples, uint8_t channels, uint8_t frame_size, uint16_t size, uint8_t codec) {
 	memset(packet, 0, 2048);
 	packet[0] = PACKET_FORMAT_VERSION;
 	packet[1] = AUDIO_DATA;
@@ -262,7 +261,8 @@ int opus_decode_failure_does_not_kill_the_process() {
 
 	// decoder creation fails for out-of-range sample rates; must not exit()
 	uint8_t payload[100] = {0x41};
-	pcmChunk c = {.samples = 3, .channels = 2, .frame_size = 2, .size = sizeof(payload), .data = snap_alloc(sizeof(payload)), .codec = CODEC_OPUS};
+	pcmChunk c = {
+	    .samples = 3, .channels = 2, .frame_size = 2, .size = sizeof(payload), .data = snap_alloc(sizeof(payload)), .codec = CODEC_OPUS};
 	memcpy(c.data, payload, sizeof(payload));
 	decode_opus_handle(&ctx, &c);
 	_assert(c.codec == CODEC_PCM);
@@ -363,12 +363,44 @@ int chunk_getduration_flac() {
 	return 0;
 }
 
-int all_tests() {
+int intercom_hello_assembles_tlv(void) {
+	intercom_ctx ctx = {};
+	taskqueue_init(&snapctx.taskqueue_ctx);
+	snapctx.intercom_ctx.nodeid = 42;
+	snapctx.alsaplayer_ctx.is_softvol = true;
+	snapctx.alsaplayer_ctx.softvol_level = 75;
+	ctx.nodeid = 42;
+	struct in6_addr peer = {};
+
+	_assert(intercom_hello(&ctx, &peer, 1780));
+	struct intercom_task *data = ctx.hello_task->data;
+	_assert(data->packet_len == sizeof(intercom_packet_hdr) + sizeof(tlv_hello));
+	_assert(data->packet[sizeof(intercom_packet_hdr)] == HELLO);
+	_assert(data->packet[sizeof(intercom_packet_hdr) + 1] == sizeof(tlv_hello));
+
+	uint16_t nodeid;
+	uint32_t latency;
+	memcpy(&nodeid, &data->packet[sizeof(intercom_packet_hdr) + 2], sizeof(nodeid));
+	memcpy(&latency, &data->packet[sizeof(intercom_packet_hdr) + 4], sizeof(latency));
+	_assert(ntohs(nodeid) == 42);
+	_assert(ntohl(latency) == snapctx.alsaplayer_ctx.latency_ms);
+	_assert(data->packet[sizeof(intercom_packet_hdr) + 8] == 75);
+
+	drop_task(&snapctx.taskqueue_ctx, ctx.hello_task);
+	free(data->packet);
+	free(data->recipient);
+	free(data);
+	close(snapctx.taskqueue_ctx.fd);
+	return 0;
+}
+
+int all_tests(void) {
 	_verify(alsaplayer_init_with_bogus_device_does_not_crash);
 	_verify(opus_decode_failure_does_not_kill_the_process);
 	_verify(audio_chunk_with_zero_duration_is_dropped);
 	_verify(pqueue);
 	_verify(clientid_check);
+	_verify(intercom_hello_assembles_tlv);
 	_verify(malformed_intercom_packets);
 	_verify(chunk_decode_flac);
 	_verify(chunk_getduration_flac);

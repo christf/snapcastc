@@ -7,6 +7,10 @@
 
 #include "syscallwrappers.h"
 
+#ifdef FUZZ_MSAN
+void __msan_unpoison(const volatile void *a, size_t size);
+#endif
+
 // opus knows of audio chunks of up to 120 milliseconds.
 #define OPUS_MAX_CHUNK_LENGTH_MS 120
 #define OPUS_MIN_SAMPLE_RATE 8000
@@ -80,7 +84,9 @@ void decode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk) {
 		chunk->codec = CODEC_PCM;
 
 		uint8_t *shrunk = realloc(out, chunk->size);
-		chunk->data = shrunk ? shrunk : out;
+		if (shrunk)
+			out = shrunk;
+		chunk->data = out;
 	}
 }
 
@@ -91,6 +97,9 @@ void encode_opus_handle(opuscodec_ctx *ctx, pcmChunk *chunk) {
 		return;
 	}
 	unsigned char out[snapctx.intercom_ctx.mtu - sizeof(intercom_packet_audio)];
+#ifdef FUZZ_MSAN
+	__msan_unpoison(out, sizeof(out));
+#endif
 	if (ctx->mss <= 0 || (size_t)ctx->mss > sizeof(out))
 		return;
 

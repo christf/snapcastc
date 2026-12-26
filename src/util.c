@@ -3,6 +3,8 @@
 #include "snapcast.h"
 #include "syscallwrappers.h"
 
+#include <errno.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include <arpa/inet.h>
@@ -18,6 +20,16 @@ int max(const int a, const int b) {
 	if (a > b)
 		return a;
 	return b;
+}
+
+bool parse_long(const char *str, long *out) {
+	char *end = NULL;
+	errno = 0;
+	long value = strtol(str, &end, 10);
+	if (errno || end == str || *end != '\0')
+		return false;
+	*out = value;
+	return true;
 }
 
 /* print a human-readable representation of an in6_addr struct to string buffer which can then be printed to wherever

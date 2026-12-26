@@ -43,6 +43,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -73,13 +74,18 @@ static pcmChunk silence_chunk(const pcmChunk *in) {
 }
 
 void sig_term_handler(int signum, siginfo_t *info, void *ptr) {
-	write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG));
+	(void)signum;
+	(void)info;
+	(void)ptr;
+	if (write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG)) < 0) {
+		_exit(EXIT_FAILURE);
+	}
 	_exit(EXIT_SUCCESS);
 }
 
 bool is_inputpipe(int fd) { return !!stream_find_fd(fd); }
 
-void loop() {
+void loop(void) {
 	int maxevents = 64;
 	struct epoll_event *events;
 
@@ -215,7 +221,7 @@ void loop() {
 	free(events);
 }
 
-void usage() {
+void usage(void) {
 	// TODO: write complete help message
 	puts("snapcast-server -b bufferMs -s <inputpipe>\n");
 	puts("b	<num>		buffer <num> Ms of audio data");
@@ -236,7 +242,7 @@ void usage() {
 	    "-p 1704 -v");
 }
 
-void catch_sigterm() {
+void catch_sigterm(void) {
 	static struct sigaction _sigact;
 
 	memset(&_sigact, 0, sizeof(_sigact));
@@ -270,19 +276,31 @@ int main(int argc, char *argv[]) {
 				exit(EXIT_SUCCESS);
 			case 'd':
 				snapctx.debug = true;
-			/* Falls through. */
+				__attribute__((fallthrough));
 			case 'v':
 				snapctx.verbose = true;
 				break;
-			case 'P':
-				snapctx.socket_ctx.port = atoi(optarg);
+			case 'P': {
+				long port = 0;
+				if (!parse_long(optarg, &port) || port < 1 || port > UINT16_MAX)
+					exit_error("invalid port for -P (%s)\n", optarg);
+				snapctx.socket_ctx.port = (uint16_t)port;
 				break;
-			case 'p':
-				snapctx.intercom_ctx.port = atoi(optarg);
+			}
+			case 'p': {
+				long port = 0;
+				if (!parse_long(optarg, &port) || port < 1 || port > UINT16_MAX)
+					exit_error("invalid port for -p (%s)\n", optarg);
+				snapctx.intercom_ctx.port = (uint16_t)port;
 				break;
-			case 'b':
-				snapctx.bufferms = atoi(optarg);
+			}
+			case 'b': {
+				long bufferms = 0;
+				if (!parse_long(optarg, &bufferms) || bufferms < 0 || bufferms > INT_MAX)
+					exit_error("invalid buffer size for -b (%s)\n", optarg);
+				snapctx.bufferms = (int)bufferms;
 				break;
+			}
 			case 's':
 				input = true;
 				stream s = {};

@@ -42,6 +42,9 @@ static bool flac_grow_buffer(uint8_t **buf, size_t *capacity, size_t needed) {
 
 static FLAC__StreamEncoderWriteStatus flac_encode_write_cb(const FLAC__StreamEncoder *encoder, const FLAC__byte buffer[], size_t bytes,
 							   uint32_t samples, uint32_t current_frame, void *client_data) {
+	(void)encoder;
+	(void)samples;
+	(void)current_frame;
 	flac_encode_arg *arg = client_data;
 	if (bytes > SIZE_MAX - arg->len || !flac_grow_buffer(&arg->ctx->out, &arg->ctx->out_capacity, arg->len + bytes)) {
 		log_error("encode flac: output buffer overflow\n");
@@ -139,6 +142,7 @@ typedef struct {
 } flac_decode_arg;
 
 static FLAC__StreamDecoderReadStatus flac_decode_read_cb(const FLAC__StreamDecoder *decoder, FLAC__byte buffer[], size_t *bytes, void *client_data) {
+	(void)decoder;
 	flac_decode_arg *arg = client_data;
 	size_t available = arg->in_len - arg->in_pos;
 
@@ -153,6 +157,7 @@ static FLAC__StreamDecoderReadStatus flac_decode_read_cb(const FLAC__StreamDecod
 
 static FLAC__StreamDecoderWriteStatus flac_decode_write_cb(const FLAC__StreamDecoder *decoder, const FLAC__Frame *frame,
 							   const FLAC__int32 *const buffer[], void *client_data) {
+	(void)decoder;
 	flac_decode_arg *arg = client_data;
 	uint32_t blocksize = frame->header.blocksize;
 	uint32_t channels = frame->header.channels;
@@ -182,6 +187,7 @@ static FLAC__StreamDecoderWriteStatus flac_decode_write_cb(const FLAC__StreamDec
 }
 
 static void flac_decode_metadata_cb(const FLAC__StreamDecoder *decoder, const FLAC__StreamMetadata *metadata, void *client_data) {
+	(void)decoder;
 	if (metadata->type == FLAC__METADATA_TYPE_STREAMINFO) {
 		flac_decode_arg *arg = client_data;
 		arg->streaminfo_rate = metadata->data.stream_info.sample_rate;
@@ -192,6 +198,8 @@ static void flac_decode_metadata_cb(const FLAC__StreamDecoder *decoder, const FL
 }
 
 static void flac_decode_error_cb(const FLAC__StreamDecoder *decoder, FLAC__StreamDecoderErrorStatus status, void *client_data) {
+	(void)decoder;
+	(void)client_data;
 	log_error("decode flac: decoder error: %s\n", FLAC__StreamDecoderErrorStatusString[status]);
 }
 

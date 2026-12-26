@@ -17,7 +17,7 @@
 **/
 void clientmgr_send_audio_buffer_to_client(client_t *client) {
 	stream *s = stream_find(client);
-	for (int i = 0; i < VECTOR_LEN(s->packet_buffer); ++i) {
+	for (size_t i = 0; i < VECTOR_LEN(s->packet_buffer); ++i) {
 		audio_packet *ap = &VECTOR_INDEX(s->packet_buffer, i);
 		log_verbose("sending packet %d to %s\n", ap->nonce, print_ip(&client->ip));
 		intercom_send_audio_to_client(client, ap);
@@ -63,7 +63,7 @@ client_t *new_client(client_t *ret, const uint16_t id, const struct in6_addr *ip
 	speer.sin6_family = AF_INET6;
 
 	ret->name[0] = '\0';
-	int s = getnameinfo((struct sockaddr *)&speer, 128, ret->name, NI_MAXHOST, NULL, 0, NI_NOFQDN);
+	int s = getnameinfo((struct sockaddr *)&speer, sizeof(speer), ret->name, sizeof(ret->name), NULL, 0, NI_NOFQDN);
 	if (s != 0)
 		log_error("getnameinfo: %s\n", gai_strerror(s));
 	else
@@ -147,7 +147,7 @@ client_stream find_client(const uint16_t id) {
 	client_t *client = NULL;
 	client_stream cs = {};
 
-	for (int i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
+	for (size_t i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
 		client = get_client(&VECTOR_INDEX(snapctx.streams, i), id);
 		if (client) {
 			cs.stream = &VECTOR_INDEX(snapctx.streams, i);
@@ -214,4 +214,4 @@ bool clientmgr_refresh_client(struct client *client) {
 	return true;
 }
 
-void clientmgr_init() {}
+void clientmgr_init(void) {}

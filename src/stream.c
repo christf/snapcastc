@@ -44,7 +44,7 @@ int parse_codec(const char *codec) {
 }
 
 stream *stream_find(const client_t *client) {
-	for (int s = 0; s < VECTOR_LEN(snapctx.streams); s++) {
+	for (size_t s = 0; s < VECTOR_LEN(snapctx.streams); s++) {
 		stream *stream = &VECTOR_INDEX(snapctx.streams, s);
 		if (get_client(stream, client->id))
 			return stream;
@@ -79,7 +79,7 @@ bool stream_parse(stream *s, const char *raw) {
 	char *valuectx = NULL;
 	bool ok = false;
 
-	if (!raw || strncmp(raw, "pipe", 4)) {
+	if (!raw || strncmp(raw, "pipe", 4) != 0) {
 		log_error("no known protocol found when parsing input stream %s\n", raw ? raw : "(null)");
 		return false;
 	}

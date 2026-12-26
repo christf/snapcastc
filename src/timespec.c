@@ -3,7 +3,7 @@
 #include <time.h>
 #include "util.h"
 
-#define BILLION 1000000000UL
+#define BILLION 1000000000L
 
 struct timespec timeAdd(const struct timespec *t1, const struct timespec *t2) {
 	long sec = t2->tv_sec + t1->tv_sec;

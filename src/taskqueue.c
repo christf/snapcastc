@@ -32,9 +32,20 @@
 #include "alloc.h"
 #include "error.h"
 #include "snapcast.h"
+#include "syscallwrappers.h"
 #include "taskqueue.h"
 #include "timespec.h"
 #include "util.h"
+
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+static void fuzz_monotonic(struct timespec *ts) {
+	uint64_t ns = fuzz_clock_ns();
+	ts->tv_sec = (time_t)(ns / 1000000000ULL);
+	ts->tv_nsec = (long)(ns % 1000000000ULL);
+}
+#else
+static void fuzz_monotonic(struct timespec *ts) { clock_gettime(CLOCK_MONOTONIC, ts); }
+#endif
 
 void taskqueue_init(taskqueue_ctx *ctx) {
 	ctx->fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK);
@@ -45,7 +56,7 @@ void taskqueue_init(taskqueue_ctx *ctx) {
  * to calculate at which time a task should run given an offset */
 struct timespec settime(time_t timeout, long millisecs) {
 	struct timespec due;
-	clock_gettime(CLOCK_MONOTONIC, &due);
+	fuzz_monotonic(&due);
 
 	struct timespec t = {.tv_sec = timeout, .tv_nsec = millisecs * 1000000l};
 
@@ -72,7 +83,10 @@ taskqueue_t *post_task(taskqueue_ctx *ctx, time_t timeout, long millisecs, void 
 }
 
 void drop_task(taskqueue_ctx *ctx, taskqueue_t *task) {
-	if (task && task->running) {
+	if (!task)
+		return;
+
+	if (task->running) {
 		return;	 // nothing to do, will be cleaned up and freed after the task finished running
 	}
 
@@ -82,7 +96,6 @@ void drop_task(taskqueue_ctx *ctx, taskqueue_t *task) {
 		task->cleanup(task->data);
 
 	free(task);
-	task = NULL;
 	taskqueue_schedule(ctx);
 }
 
@@ -112,7 +125,7 @@ void taskqueue_schedule(taskqueue_ctx *ctx) {
 
 	struct itimerspec t = {.it_value = ctx->queue->due};
 	struct timespec now;
-	clock_gettime(CLOCK_MONOTONIC, &now);
+	fuzz_monotonic(&now);
 
 	log_debug("It is now: %s, scheduling next task for %s\n", print_timespec(&now), print_timespec(&ctx->queue->due));
 	timerfd_settime(ctx->fd, TFD_TIMER_ABSTIME, &t, NULL);
@@ -122,7 +135,7 @@ void taskqueue_run(taskqueue_ctx *ctx) {
 	unsigned long long nEvents;
 
 	struct timespec now;
-	clock_gettime(CLOCK_MONOTONIC, &now);
+	fuzz_monotonic(&now);
 
 	size_t rsize = read(ctx->fd, &nEvents, sizeof(nEvents));
 	if (!rsize)
@@ -136,10 +149,13 @@ void taskqueue_run(taskqueue_ctx *ctx) {
 		log_debug("The time is now: %s, running task that was due at %s\n", print_timespec(&now), print_timespec(&task->due));
 		taskqueue_remove(task);
 		task->running = true;
-		task->function(task->data);
+		void (*function)(void *) = task->function;
+		void (*cleanup)(void *) = task->cleanup;
+		void *data = task->data;
+		function(data);
 
-		if (task->cleanup)
-			task->cleanup(task->data);
+		if (cleanup)
+			cleanup(data);
 
 		free(task);
 	}
@@ -216,7 +232,10 @@ static taskqueue_t *taskqueue_merge_pairs(taskqueue_t *queue0) {
 
 	queue0->next = queue1->next = NULL;
 
-	return taskqueue_merge(taskqueue_merge(queue0, queue1), taskqueue_merge_pairs(queue2));
+	taskqueue_t *head = taskqueue_merge(queue0, queue1);
+	if (!head)
+		return NULL;
+	return taskqueue_merge(head, taskqueue_merge_pairs(queue2));
 }
 
 /** Inserts a new element into a priority queue */
