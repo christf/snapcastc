@@ -22,9 +22,11 @@ cmake --build "$BUILD" --target fuzz-client fuzz-server fuzz-codec -j"$(nproc)"
 
 mkdir -p "$BUILD/profiles" "$BUILD/artifacts-client" "$BUILD/artifacts-server" "$BUILD/artifacts-codec" \
 	"$BUILD/coverage-corpus-client" "$BUILD/coverage-corpus-server" "$BUILD/coverage-corpus-codec"
-cp -n "$ROOT"/fuzz/corpus_client/* "$BUILD/coverage-corpus-client/"
-cp -n "$ROOT"/fuzz/corpus_server/* "$BUILD/coverage-corpus-server/"
-cp -n "$ROOT"/fuzz/corpus_codec/* "$BUILD/coverage-corpus-codec/"
+SEED_DIR=${FUZZ_SEED_DIR:-"$BUILD/seeds"}
+python3 "$ROOT/scripts/gen_fuzz_seeds.py" "$SEED_DIR"
+cp -n "$SEED_DIR"/client/* "$BUILD/coverage-corpus-client/"
+cp -n "$SEED_DIR"/server/* "$BUILD/coverage-corpus-server/"
+cp -n "$SEED_DIR"/codec/* "$BUILD/coverage-corpus-codec/"
 
 for target in client server codec; do
 	LLVM_PROFILE_FILE="$BUILD/profiles/${target}-%p.profraw" \

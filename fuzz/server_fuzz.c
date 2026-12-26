@@ -1,5 +1,6 @@
 #include "alloc.h"
 #include "clientmgr.h"
+#include "fuzz_clock.h"
 #include "intercom_common.h"
 #include "intercom_srv.h"
 #include "snapcast.h"
@@ -41,6 +42,7 @@ int LLVMFuzzerInitialize(int *argc, char ***argv) {
 }
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+  fuzz_clock_init(data, size);
   struct in6_addr peer = {};
   uint16_t port = 1705;
   intercom_handle_packet(&snapctx.intercom_ctx, (uint8_t *)data, (ssize_t)size,

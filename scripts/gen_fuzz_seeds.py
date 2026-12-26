@@ -50,14 +50,31 @@ def seeds():
     return out
 
 
+def codec_seeds():
+    pcm = b"\x00\x10\x20\x30" * 256
+    flac = b"fLaC\x80\x00\x00\x22" + b"\x00" * 64
+    return {
+        "flac_encode_48k": b"\x00" + pcm,
+        "flac_encode_44k": b"\x01" + pcm,
+        "opus_encode": b"\x02" + pcm,
+        "stream_parse": b"\x03pipe:///tmp/snapfifo?codec=flac&sampleformat=44100:2:16",
+        "jsonrpc": b"\x04{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Server.GetStatus\",\"params\":{}}",
+        "chunk_decode_opus": b"\x05" + bytes([1]) + b"\x00" * 64,
+        "chunk_decode_unknown": b"\x05" + bytes([3]) + b"\x00" * 64,
+        "flac_decode": b"\x06" + flac,
+        "flac_decode_empty": b"\x06",
+        "inputpipe": b"\x07" + pcm,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate deterministic fuzz seeds into a build directory")
     parser.add_argument("out_dir", help="directory to write seed_<name> files into")
-    parser.add_argument("targets", nargs="*", choices=("client", "server"))
+    parser.add_argument("targets", nargs="*", choices=("client", "server", "codec"))
     args = parser.parse_args()
 
-    targets = args.targets or ["client", "server"]
-    generators = {"client": seeds, "server": seeds}
+    targets = args.targets or ["client", "server", "codec"]
+    generators = {"client": seeds, "server": seeds, "codec": codec_seeds}
     for target in targets:
         directory = os.path.join(args.out_dir, target)
         os.makedirs(directory, exist_ok=True)
