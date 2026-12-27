@@ -164,16 +164,17 @@ bool clientmgr_refresh_client(struct client *client) {
 		return false;
 
 	client_t *existingclient = find_client(client->id).client;
+	bool port_changed = existingclient && client->port != existingclient->port;
 
 	struct timespec ctime;
 	obtainsystime(&ctime);
 
-	if (!existingclient || (existingclient && client->port != existingclient->port)) {
-		if (existingclient && client->port != existingclient->port) {
-			// assuming we are now dealing with a new client instance, removing the old records and create a new client.
-			clientmgr_delete_client(client->id);
-		}
+	if (port_changed) {
+		// assuming we are now dealing with a new client instance, removing the old records and create a new client.
+		clientmgr_delete_client(client->id);
+	}
 
+	if (!existingclient || port_changed) {
 		// create new client
 		log_verbose("clientmgr: creating client: %lu\n", client->id);
 		client_t n_client = {};
