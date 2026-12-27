@@ -411,7 +411,6 @@ void adjustVolume(alsaplayer_ctx *ctx, uint8_t volume) {
 
 void alsaplayer_init(alsaplayer_ctx *ctx) {
 	unsigned int tmp;
-	snd_pcm_sframes_t pcm;
 	snd_pcm_uframes_t buffer_size;
 	int err;
 
@@ -428,16 +427,16 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 	int buff_size;
 
 	ctx->pcm_handle = NULL;
-	if ((pcm = snd_pcm_open(&ctx->pcm_handle, ctx->pcm.name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) {
-		log_error("ERROR: Cannot open \"%s\" PCM device. %s\n", ctx->pcm.name, snd_strerror(pcm));
+	if ((err = snd_pcm_open(&ctx->pcm_handle, ctx->pcm.name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) {
+		log_error("ERROR: Cannot open \"%s\" PCM device. %s\n", ctx->pcm.name, snd_strerror(err));
 		return;
 	}
 
 	snd_pcm_hw_params_malloc(&ctx->params);
 	snd_pcm_hw_params_any(ctx->pcm_handle, ctx->params);
 
-	if ((pcm = snd_pcm_hw_params_set_access(ctx->pcm_handle, ctx->params, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0) {
-		log_error("ERROR: Can't set interleaved mode. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_access(ctx->pcm_handle, ctx->params, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0) {
+		log_error("ERROR: Can't set interleaved mode. %s\n", snd_strerror(err));
 		alsaplayer_init_cleanup(ctx);
 		return;
 	}
@@ -457,20 +456,20 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 		return;
 	}
 
-	if ((pcm = snd_pcm_hw_params_set_format(ctx->pcm_handle, ctx->params, snd_pcm_format)) < 0) {
-		log_error("ERROR: Can't set format. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_format(ctx->pcm_handle, ctx->params, snd_pcm_format)) < 0) {
+		log_error("ERROR: Can't set format. %s\n", snd_strerror(err));
 		alsaplayer_init_cleanup(ctx);
 		return;
 	}
 
-	if ((pcm = snd_pcm_hw_params_set_channels(ctx->pcm_handle, ctx->params, ctx->channels)) < 0) {
-		log_error("ERROR: Can't set channels number. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_channels(ctx->pcm_handle, ctx->params, ctx->channels)) < 0) {
+		log_error("ERROR: Can't set channels number. %s\n", snd_strerror(err));
 		alsaplayer_init_cleanup(ctx);
 		return;
 	}
 
-	if ((pcm = snd_pcm_hw_params_set_rate_near(ctx->pcm_handle, ctx->params, &ctx->rate, 0)) < 0) {
-		log_error("ERROR: Can't set rate. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_rate_near(ctx->pcm_handle, ctx->params, &ctx->rate, 0)) < 0) {
+		log_error("ERROR: Can't set rate. %s\n", snd_strerror(err));
 		alsaplayer_init_cleanup(ctx);
 		return;
 	}
@@ -483,8 +482,8 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 	snd_pcm_hw_params_set_period_time_near(ctx->pcm_handle, ctx->params, &tmp, 0);
 	snd_pcm_hw_params_set_buffer_time_near(ctx->pcm_handle, ctx->params, &buffer_time, 0);
 
-	if ((pcm = snd_pcm_hw_params(ctx->pcm_handle, ctx->params)) < 0) {
-		log_error("ERROR: Can't set hardware parameters. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params(ctx->pcm_handle, ctx->params)) < 0) {
+		log_error("ERROR: Can't set hardware parameters. %s\n", snd_strerror(err));
 		alsaplayer_init_cleanup(ctx);
 		return;
 	}
