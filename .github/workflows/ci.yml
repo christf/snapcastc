@@ -13,6 +13,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
       - name: Build and run tests
         run: |
           docker build -t snapcastc-build .
@@ -24,7 +26,6 @@ jobs:
       - name: Check formatting of changed C files
         if: github.event_name == 'pull_request'
         run: |
-          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
           docker run --rm -w /snapcastc -v "$PWD":/snapcastc snapcastc-build /bin/sh -c "
             git config --global --add safe.directory /snapcastc &&
             ./scripts/ci_clang_format.sh ${{ github.base_ref }}"
