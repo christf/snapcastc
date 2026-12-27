@@ -42,6 +42,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <math.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -398,8 +399,86 @@ int intercom_hello_assembles_tlv(void) {
 	return 0;
 }
 
+static int count_zero_crossings(const int16_t *pcm, unsigned int frames) {
+	int zc = 0;
+	for (unsigned int i = 1; i < frames; i++)
+		if ((pcm[2 * (i - 1)] < 0) != (pcm[2 * i] < 0))
+			zc++;
+	return zc;
+}
+
+// feeds `count` chunks of the same sine through the stretcher and concatenates the output
+static size_t stretch_sine_chunks(double ratio, int count, const int16_t *sine, unsigned int chunkframes, int16_t **concat) {
+	size_t bytes = (size_t)chunkframes * 2 * sizeof(int16_t);
+	// output cannot exceed twice the input: adjust_speed clamps the factor to [0.5, 2]
+	*concat = snap_alloc((size_t)count * chunkframes * 2 * 2 * sizeof(int16_t));
+	size_t total_frames = 0;
+	for (int i = 0; i < count; i++) {
+		int16_t *buf = snap_alloc(bytes);
+		memcpy(buf, sine, bytes);
+		pcmChunk c = {
+		    .samples = 48000,
+		    .channels = 2,
+		    .frame_size = 2,
+		    .size = (uint16_t)bytes,
+		    .data = (uint8_t *)buf,
+		    .codec = CODEC_PCM,
+		};
+		adjust_speed_rubber(&c, ratio);
+		unsigned int frames = c.size / c.channels / c.frame_size;
+		memcpy(*concat + (size_t)2 * total_frames, c.data, (size_t)frames * 2 * sizeof(int16_t));
+		total_frames += frames;
+		free(c.data);
+	}
+	return total_frames * 2 * sizeof(int16_t);
+}
+
+int rubberband_speed_adjustment_scales_length_preserves_pitch(void) {
+	unsigned int rate = 48000, chunkframes = 960;  // ~20 ms chunks, as the server sends them
+	size_t bytes = (size_t)chunkframes * 2 * sizeof(int16_t);
+
+	// 450 Hz has exactly 9 periods per chunk, so consecutive chunks are phase-continuous
+	int16_t *sine = snap_alloc(bytes);
+	for (unsigned int i = 0; i < chunkframes * 2; i++)
+		sine[i] = (int16_t)(10000 * sin(2 * M_PI * 450.0 * (i / 2) / rate));
+
+	snapctx.alsaplayer_ctx.rbs = NULL;
+
+	// the stretcher holds part of its output while the pipeline warms up; discard those chunks
+	int16_t *stream = NULL;
+	size_t out = stretch_sine_chunks(1.5, 4, sine, chunkframes, &stream);
+	free(stream);
+
+	out = stretch_sine_chunks(1.5, 4, sine, chunkframes, &stream);
+	size_t ideal = (size_t)(4.0 * chunkframes * 1.5) * 2 * sizeof(int16_t);
+	printf("rubberband: %zu of %zu bytes out at factor 1.5\n", out, ideal);
+	_assert(out * 10 >= ideal * 9 && out * 10 <= ideal * 11);
+
+	// pitch preservation: zero crossings per second must be unchanged by the stretch
+	unsigned int frames = (unsigned)(out / (2 * sizeof(int16_t)));
+	int zc = count_zero_crossings(stream, frames);
+	double expected_zc = 2 * 450.0 * frames / rate;
+	printf("rubberband: %d zero crossings in %u frames, expected ~%.0f\n", zc, frames, expected_zc);
+	_assert(zc > expected_zc * 0.9 && zc < expected_zc * 1.1);
+	free(stream);
+
+	// the same stretcher state must accept a ratio change: 20 chunks at 1.0 track the input length
+	// (wide window: the 512-frame processing blocks and the ratio-switch transient both average out)
+	out = stretch_sine_chunks(1.0, 20, sine, chunkframes, &stream);
+	ideal = (size_t)(20.0 * chunkframes) * 2 * sizeof(int16_t);
+	printf("rubberband: %zu of %zu bytes out at factor 1.0\n", out, ideal);
+	_assert(out * 100 >= ideal * 85 && out * 100 <= ideal * 115);
+	free(stream);
+
+	rubberband_delete(snapctx.alsaplayer_ctx.rbs);
+	snapctx.alsaplayer_ctx.rbs = NULL;
+	free(sine);
+	return 0;
+}
+
 int all_tests(void) {
 	_verify(alsaplayer_init_with_bogus_device_does_not_crash);
+	_verify(rubberband_speed_adjustment_scales_length_preserves_pitch);
 	_verify(opus_decode_failure_does_not_kill_the_process);
 	_verify(audio_chunk_with_zero_duration_is_dropped);
 	_verify(pqueue);
