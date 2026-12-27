@@ -261,7 +261,7 @@ void socket_init(socket_ctx *ctx) {
 bool handle_client_setstream(jsonrpc_request *request, int fd) {
 	json_object *response = json_object_new_object();
 	json_object *result = json_object_new_object();
-	int clientid = 0;
+	int clientid;
 	client_t *client = NULL;
 	stream *newstream = NULL;
 
@@ -415,7 +415,7 @@ int handle_line(socketclient *sc) {
 
 int socket_handle_client(socket_ctx *ctx, socketclient *sc) {
 	(void)ctx;
-	int len = 0;
+	int len;
 
 	log_debug("handling client\n");
 
