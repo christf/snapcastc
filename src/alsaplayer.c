@@ -17,25 +17,64 @@
 #define PERIOD_TIME 30000
 #define NEAR_MS 1
 
-// librubberband may get more interesting when compressing data. feeding 2048 samples at a time is out of question when using PCM, UDP and 16 Bit 2
-// Channel
+// The stretcher is stateful: it is created on first use and kept until uninit, so the time ratio can be
+// changed per chunk without resetting the phase. Input and output are interleaved 16-bit, as everywhere
+// in the playback pipeline.
 void adjust_speed_rubber(pcmChunk *chunk, double factor) {
-	RubberBandState rbs = rubberband_new(chunk->samples, chunk->channels, RubberBandOptionProcessRealTime, factor, 1);
+	alsaplayer_ctx *ctx = &snapctx.alsaplayer_ctx;
+	unsigned int inframes = chunk->size / chunk->channels / chunk->frame_size;
+	if (!inframes)
+		return;
 
-	uint16_t inframes = chunk->size / chunk->channels / chunk->frame_size;
-	uint16_t outframes = (uint16_t)((double)inframes * factor);
+	if (!ctx->rbs) {
+		ctx->rbs = rubberband_new(chunk->samples, chunk->channels, RubberBandOptionProcessRealTime, factor, 1);
+		if (!ctx->rbs) {
+			log_error("could not create the rubberband stretcher, leaving the chunk unadjusted\n");
+			return;
+		}
+	}
+	rubberband_set_time_ratio(ctx->rbs, factor);
 
-	rubberband_set_expected_input_duration(rbs, snapctx.alsaplayer_ctx.frames);
-	unsigned int required = rubberband_get_samples_required(rbs);
-	log_error("required samples: %d, have: %d, alsa frames: %ld\n", required, inframes, snapctx.alsaplayer_ctx.frames);
-	rubberband_set_max_process_size(rbs, inframes);
+	unsigned int channels = chunk->channels;
+	float *inbuf = snap_alloc(inframes * channels * sizeof(*inbuf));
+	float **in = snap_new_array(channels, float *);
+	for (unsigned int c = 0; c < channels; c++)
+		in[c] = inbuf + (size_t)c * inframes;
+	const int16_t *src = (const int16_t *)chunk->data;
+	for (unsigned int f = 0; f < inframes; f++)
+		for (unsigned int c = 0; c < channels; c++)
+			in[c][f] = src[(size_t)f * channels + c] / 32768.0f;
 
-	rubberband_process(rbs, (const float *const *)chunk->data, inframes, 0);
-	// int nb_samples = rubberband_available(rbs);
-	//	rubberband_retrieve(rbs, (float* *const)out, outframes);
+	rubberband_process(ctx->rbs, (const float *const *)in, inframes, 0);
+	free(in);
 
-	//	log_error("len: %d, olen: %d odone: %d sox-error: %d\n", chunk->size, olen, odone, error);
-	chunk->size = outframes * chunk->channels * chunk->frame_size;
+	unsigned int outframes = rubberband_available(ctx->rbs);
+	if (!outframes) {
+		// pipeline warm-up: the stretcher keeps its output until enough input has arrived
+		free(inbuf);
+		chunk->size = 0;
+		return;
+	}
+
+	float *outbuf = snap_alloc(outframes * channels * sizeof(*outbuf));
+	float **out = snap_new_array(channels, float *);
+	for (unsigned int c = 0; c < channels; c++)
+		out[c] = outbuf + (size_t)c * outframes;
+	rubberband_retrieve(ctx->rbs, (float *const *)out, outframes);
+	free(out);
+
+	int16_t *dst = snap_new_array(outframes * channels, int16_t);
+	for (unsigned int f = 0; f < outframes; f++)
+		for (unsigned int c = 0; c < channels; c++) {
+			float v = outbuf[(size_t)c * outframes + f] * 32768.0f;
+			dst[(size_t)f * channels + c] = v > 32767.f ? 32767 : (v < -32768.f ? -32768 : (int16_t)v);
+		}
+	free(inbuf);
+	free(outbuf);
+
+	free(chunk->data);
+	chunk->data = (uint8_t *)dst;
+	chunk->size = outframes * channels * chunk->frame_size;
 }
 
 void adjust_speed_soxr(pcmChunk *chunk, double factor) {
@@ -89,9 +128,11 @@ void adjust_speed(pcmChunk *chunk, const struct timespec starting_playback) {
 		factor = 0.5;
 	log_debug("adjusting speed using factor %e\n", factor);
 
-	// TODO: should we be able to select this via cli option?
 	// adjust_speed_simple(chunk, factor);
-	adjust_speed_soxr(chunk, factor);
+	if (snapctx.alsaplayer_ctx.use_rubberband)
+		adjust_speed_rubber(chunk, factor);
+	else
+		adjust_speed_soxr(chunk, factor);
 }
 
 void decode_first_input(void *d) {
@@ -294,6 +335,10 @@ void alsaplayer_remove_task(alsaplayer_ctx *ctx) {
 }
 
 void alsaplayer_uninit(alsaplayer_ctx *ctx) {
+	if (ctx->rbs) {
+		rubberband_delete(ctx->rbs);
+		ctx->rbs = NULL;
+	}
 	if (!ctx->initialized) {
 		snd_config_update_free_global();
 		return;

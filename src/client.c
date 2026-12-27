@@ -170,11 +170,12 @@ void loop(void) {
 void usage(void) {
 	puts(
 	    "snapclient [-l | -H <servername> [-L <latency_ms>] [-p <serverport>] [-c <card>] [-m <mixer>] [-s <pcm name>] [-i <clientID>]  [-v] "
-	    "[-d] ] ");
+	    "[-d] [-z <soxr|rubberband>] ] ");
 	puts("");
 	puts("-l		list pcm devices");
 	puts("-L		set pcm latency");
 	puts("-V		show version");
+	puts("-z		speed adjustment engine: soxr (default, shifts pitch) or rubberband (keeps pitch)");
 	puts("");
 	puts("example: snapcast-client -H media -c hw:1 -m snapclient -s snapclient -i 2 -v");
 }
@@ -206,9 +207,9 @@ int main(int argc, char *argv[]) {
 	obtainrandom(&snapctx.intercom_ctx.nodeid, sizeof(uint16_t), 0);
 
 	int option_index = 0;
-	struct option long_options[] = {{"help", 0, NULL, 'h'}, {"version", 0, NULL, 'V'}};
+	struct option long_options[] = {{"help", 0, NULL, 'h'}, {"version", 0, NULL, 'V'}, {"stretch", 1, NULL, 'z'}};
 	int c;
-	while ((c = getopt_long(argc, argv, "lVvdhH:p:s:i:L:c:m:", long_options, &option_index)) != -1) {
+	while ((c = getopt_long(argc, argv, "lVvdhH:p:s:i:L:c:m:z:", long_options, &option_index)) != -1) {
 		switch (c) {
 			case 'V':
 				printf("snapclient %s\n", SOURCE_VERSION);
@@ -246,6 +247,14 @@ int main(int argc, char *argv[]) {
 				break;
 			case 'H':
 				snapctx.servername = snap_strdup(optarg);
+				break;
+			case 'z':
+				if (!strcmp(optarg, "rubberband"))
+					snapctx.alsaplayer_ctx.use_rubberband = true;
+				else if (!strcmp(optarg, "soxr"))
+					snapctx.alsaplayer_ctx.use_rubberband = false;
+				else
+					exit_error("unknown speed adjustment engine '%s' (soxr or rubberband)\n", optarg);
 				break;
 			case 'd':
 				snapctx.debug = true;

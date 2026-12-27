@@ -29,6 +29,7 @@
 #include "taskqueue.h"
 
 #include <alsa/asoundlib.h>
+#include <rubberband/rubberband-c.h>
 #include <stdbool.h>
 #include <sys/types.h>
 
@@ -73,11 +74,15 @@ typedef struct {
 	bool initialized;
 	bool playing;
 	bool is_softvol;
+	bool use_rubberband;
+	RubberBandState rbs;
 	uint8_t softvol_level;
 	size_t empty_chunks_in_row;
 	taskqueue_t *close_task;
 	pcm pcm;
 } alsaplayer_ctx;
+
+void adjust_speed_rubber(pcmChunk *chunk, double factor);
 
 void alsaplayer_handle(alsaplayer_ctx *ctx);
 void alsaplayer_init(alsaplayer_ctx *ctx);
