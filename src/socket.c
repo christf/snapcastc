@@ -155,16 +155,16 @@ void json_build_serverstatus_streams(json_object *in) {
 	for (int i = VECTOR_LEN(snapctx.streams) - 1; i >= 0; --i) {
 		stream *s = &VECTOR_INDEX(snapctx.streams, i);
 
-		json_object *stream = json_object_new_object();
+		json_object *stream_obj = json_object_new_object();
 		json_object *meta = json_object_new_object();
 		json_object *uri = json_object_new_object();
 		json_object *query = json_object_new_object();
-		json_object_object_add(stream, "id", json_object_new_string(s->name));
+		json_object_object_add(stream_obj, "id", json_object_new_string(s->name));
 		json_object_object_add(meta, "STREAM", json_object_new_string(s->name));
-		json_object_object_add(stream, "meta", meta);
-		json_object_object_add(stream, "status", json_object_new_string(print_inputpipe_status(s->inputpipe.state)));
+		json_object_object_add(stream_obj, "meta", meta);
+		json_object_object_add(stream_obj, "status", json_object_new_string(print_inputpipe_status(s->inputpipe.state)));
 
-		json_object_object_add(stream, "uri", uri);
+		json_object_object_add(stream_obj, "uri", uri);
 		json_object_object_add(uri, "fragment", json_object_new_string(""));
 		json_object_object_add(uri, "host", json_object_new_string(""));
 		json_object_object_add(uri, "path", json_object_new_string(s->inputpipe.fname));
@@ -180,7 +180,7 @@ void json_build_serverstatus_streams(json_object *in) {
 		json_object_object_add(uri, "raw", json_object_new_string(s->raw));
 		json_object_object_add(uri, "scheme", json_object_new_string(print_stream_protocol(s->protocol)));
 
-		json_object_array_add(streams, stream);
+		json_object_array_add(streams, stream_obj);
 	}
 	json_object_object_add(in, "streams", streams);	 // streams - this is at the very least poorly named
 }

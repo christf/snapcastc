@@ -45,9 +45,9 @@ int parse_codec(const char *codec) {
 
 stream *stream_find(const client_t *client) {
 	for (size_t s = 0; s < VECTOR_LEN(snapctx.streams); s++) {
-		stream *stream = &VECTOR_INDEX(snapctx.streams, s);
-		if (get_client(stream, client->id))
-			return stream;
+		stream *candidate = &VECTOR_INDEX(snapctx.streams, s);
+		if (get_client(candidate, client->id))
+			return candidate;
 	}
 	return NULL;
 }
