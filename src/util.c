@@ -43,7 +43,7 @@ const char *print_ip(const struct in6_addr *addr) {
  */
 const char *print_timespec(const struct timespec *t) {
 	str_bufferoffset = (str_bufferoffset + 1) % STRBUFELEMENTS;
-	snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "%lu.%09lu", t->tv_sec, t->tv_nsec);
+	snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "%lld.%09ld", (long long)t->tv_sec, (long)t->tv_nsec);
 	return strbuffer[str_bufferoffset];
 }
 
