@@ -197,7 +197,9 @@ int getchunk(pcmChunk *p, size_t delay_frames) {
 			reschedule_task(&snapctx.taskqueue_ctx, snapctx.alsaplayer_ctx.close_task, (1.2 * snapctx.bufferms) / 1000,
 					(int)(1.2 * snapctx.bufferms) % 1000);
 			chunk_decode(p);
-			if (!is_near)
+			// rubberband must see every chunk: bypassing near chunks would splice the raw
+			// input timeline onto the stretcher's latency-offset one, and the phase jump clicks
+			if (!is_near || snapctx.alsaplayer_ctx.use_rubberband)
 				adjust_speed(p, ts_alsa_ready);
 		}
 	} else {
