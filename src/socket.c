@@ -64,14 +64,16 @@ void jsonrpc_buildresult(json_object *in, int id, json_object *result) {
 	json_object_object_add(in, "result", result);
 }
 
-void client_status(json_object *in) {}
+void client_status(json_object *in) { (void)in; }
 
 bool group_get_muted(stream *s) {
+	(void)s;
 	// TODO implement me
 	return false;
 }
 
 const char *group_get_id(stream *s) {
+	(void)s;
 	// TODO implement me
 	return "2427bc26-e219-8d33-901c-20493f46eb42";
 }
@@ -136,7 +138,7 @@ void json_add_group(json_object *out, stream *s) {
 void json_add_groups(json_object *out) {
 	json_object *groups = json_object_new_array();
 
-	for (int i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
+	for (size_t i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
 		stream *s = &VECTOR_INDEX(snapctx.streams, i);
 		json_object *group = json_object_new_object();
 		json_add_group(group, s);
@@ -153,23 +155,23 @@ void json_build_serverstatus_streams(json_object *in) {
 	for (int i = VECTOR_LEN(snapctx.streams) - 1; i >= 0; --i) {
 		stream *s = &VECTOR_INDEX(snapctx.streams, i);
 
-		json_object *stream = json_object_new_object();
+		json_object *stream_obj = json_object_new_object();
 		json_object *meta = json_object_new_object();
 		json_object *uri = json_object_new_object();
 		json_object *query = json_object_new_object();
-		json_object_object_add(stream, "id", json_object_new_string(s->name));
+		json_object_object_add(stream_obj, "id", json_object_new_string(s->name));
 		json_object_object_add(meta, "STREAM", json_object_new_string(s->name));
-		json_object_object_add(stream, "meta", meta);
-		json_object_object_add(stream, "status", json_object_new_string(print_inputpipe_status(s->inputpipe.state)));
+		json_object_object_add(stream_obj, "meta", meta);
+		json_object_object_add(stream_obj, "status", json_object_new_string(print_inputpipe_status(s->inputpipe.state)));
 
-		json_object_object_add(stream, "uri", uri);
+		json_object_object_add(stream_obj, "uri", uri);
 		json_object_object_add(uri, "fragment", json_object_new_string(""));
 		json_object_object_add(uri, "host", json_object_new_string(""));
 		json_object_object_add(uri, "path", json_object_new_string(s->inputpipe.fname));
 
 		json_object_object_add(query, "buffer_ms", json_object_new_int(s->inputpipe.read_ms));
 		json_object_object_add(query, "codec", json_object_new_string(print_codec(s->codec)));
-		json_object_object_add(query, "name", json_object_new_string(s->name));  // the object contains s->name a lot
+		json_object_object_add(query, "name", json_object_new_string(s->name));	 // the object contains s->name a lot
 		char streamformat[20] = {};
 		snprintf(streamformat, 20, "%zd:%d:%d", s->inputpipe.samples, s->inputpipe.samplesize * 8, s->inputpipe.channels);
 		json_object_object_add(query, "sampleformat", json_object_new_string(streamformat));
@@ -178,10 +180,9 @@ void json_build_serverstatus_streams(json_object *in) {
 		json_object_object_add(uri, "raw", json_object_new_string(s->raw));
 		json_object_object_add(uri, "scheme", json_object_new_string(print_stream_protocol(s->protocol)));
 
-		json_object_array_add(streams, stream);
-
+		json_object_array_add(streams, stream_obj);
 	}
-	json_object_object_add(in, "streams", streams);  // streams - this is at the very least poorly named
+	json_object_object_add(in, "streams", streams);	 // streams - this is at the very least poorly named
 }
 
 void json_build_serverstatus_server(json_object *in) {
@@ -238,7 +239,8 @@ void socket_init(socket_ctx *ctx) {
 	log_verbose("Initializing socket: %d\n", ctx->port);
 
 	struct sockaddr_in6 server_addr = {
-	    .sin6_family = AF_INET6, .sin6_port = htons(ctx->port),
+	    .sin6_family = AF_INET6,
+	    .sin6_port = htons(ctx->port),
 	};
 
 	ctx->fd = socket(PF_INET6, SOCK_STREAM | SOCK_NONBLOCK, 0);
@@ -259,7 +261,7 @@ void socket_init(socket_ctx *ctx) {
 bool handle_client_setstream(jsonrpc_request *request, int fd) {
 	json_object *response = json_object_new_object();
 	json_object *result = json_object_new_object();
-	int clientid = 0;
+	int clientid;
 	client_t *client = NULL;
 	stream *newstream = NULL;
 
@@ -308,8 +310,8 @@ bool handle_client_setvolume(jsonrpc_request *request, int fd) {
 	json_object *mute = NULL;
 	json_object *vol_percent = NULL;
 	bool bool_result = false;
-	int volume_int;
-	bool muted;
+	int volume_int = 0;
+	bool muted = false;
 
 	for (int i = VECTOR_LEN(request->parameters) - 1; i >= 0; --i) {
 		parameter *p = &VECTOR_INDEX(request->parameters, i);
@@ -412,7 +414,8 @@ int handle_line(socketclient *sc) {
 }
 
 int socket_handle_client(socket_ctx *ctx, socketclient *sc) {
-	int len = 0;
+	(void)ctx;
+	int len;
 
 	log_debug("handling client\n");
 

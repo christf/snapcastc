@@ -37,7 +37,7 @@
 /** A vector descriptor */
 typedef struct snap_vector_desc {
 	size_t allocated; /**< The number of elements currently allocated */
-	size_t length;    /**< The actual number of elements in the vector */
+	size_t length;	  /**< The actual number of elements in the vector */
 } snap_vector_desc_t;
 
 /**
@@ -71,7 +71,12 @@ void _snap_vector_delete(snap_vector_desc_t *desc, void **data, size_t pos, size
 
    \hideinitializer
 */
-#define VECTOR_FREE(v) ({v.desc.length = 0;free((v).data); (v).data = NULL;})
+#define VECTOR_FREE(v)             \
+	({                         \
+		v.desc.length = 0; \
+		free((v).data);    \
+		(v).data = NULL;   \
+	})
 
 /**
    Returns the number of elements in the vector \e v
@@ -92,7 +97,7 @@ void _snap_vector_delete(snap_vector_desc_t *desc, void **data, size_t pos, size
 
    \hideinitializer
 */
-#define VECTOR_GETINDEX(v, elem) ({ (elem - v.data);})
+#define VECTOR_GETINDEX(v, elem) ({ (elem - v.data); })
 
 /**
    Returns a pointer to the vector elements of \e v
@@ -130,8 +135,8 @@ void _snap_vector_delete(snap_vector_desc_t *desc, void **data, size_t pos, size
 
    \hideinitializer
 */
-#define VECTOR_DELETE(v, pos)                                                         \
-	({                                                                                \
+#define VECTOR_DELETE(v, pos)                                                                 \
+	({                                                                                    \
 		__typeof__(v) *_v = &(v);                                                     \
 		_snap_vector_delete(&_v->desc, (void **)&_v->data, (pos), sizeof(*_v->data)); \
 	})
@@ -153,12 +158,12 @@ void _snap_vector_delete(snap_vector_desc_t *desc, void **data, size_t pos, size
 
    \hideinitializer
 */
-#define VECTOR_BSEARCH(key, v, cmp)                                                                                                    \
-	({                                                                                                                                 \
-		__typeof__(v) *_v = &(v);                                                                                                      \
-		const __typeof__(*_v->data) *_key = (key);                                                                                     \
-		int (*_cmp)(__typeof__(_key), __typeof__(_key)) = (cmp);                                                                       \
-		(__typeof__(_v->data)) bsearch(_key, _v->data, _v->desc.length, sizeof(*_v->data), (int (*)(const void *, const void *))_cmp); \
+#define VECTOR_BSEARCH(key, v, cmp)                                                                                                           \
+	({                                                                                                                                    \
+		__typeof__(v) *_v = &(v);                                                                                                     \
+		const __typeof__(*_v->data) *_key = (key);                                                                                    \
+		int (*_cmp)(__typeof__(_key), __typeof__(_key)) = (cmp);                                                                      \
+		(__typeof__(_v->data))bsearch(_key, _v->data, _v->desc.length, sizeof(*_v->data), (int (*)(const void *, const void *))_cmp); \
 	})
 
 /**
@@ -167,10 +172,10 @@ void _snap_vector_delete(snap_vector_desc_t *desc, void **data, size_t pos, size
 
    \hideinitializer
 */
-#define VECTOR_LSEARCH(key, v, cmp)                                                                                                   \
-	({                                                                                                                                \
-		__typeof__(v) *_v = &(v);                                                                                                     \
-		const __typeof__(*_v->data) *_key = (key);                                                                                    \
-		int (*_cmp)(__typeof__(_key), __typeof__(_key)) = (cmp);                                                                      \
-		(__typeof__(_v->data)) lfind(_key, _v->data, &_v->desc.length, sizeof(*_v->data), (int (*)(const void *, const void *))_cmp); \
+#define VECTOR_LSEARCH(key, v, cmp)                                                                                                          \
+	({                                                                                                                                   \
+		__typeof__(v) *_v = &(v);                                                                                                    \
+		const __typeof__(*_v->data) *_key = (key);                                                                                   \
+		int (*_cmp)(__typeof__(_key), __typeof__(_key)) = (cmp);                                                                     \
+		(__typeof__(_v->data))lfind(_key, _v->data, &_v->desc.length, sizeof(*_v->data), (int (*)(const void *, const void *))_cmp); \
 	})

@@ -1,3 +1,4 @@
+#include <stdbool.h>
 #include <stdlib.h>
 
 #include "alloc.h"
@@ -27,37 +28,36 @@ PQueue *pqueue_new(int (*cmp)(const void *d1, const void *d2), size_t capacity) 
 	res = snap_alloc(sizeof(*res));
 	res->cmp = cmp;
 	/* The inner representation of data inside the queue is an array of void* */
-	res->data = snap_alloc(capacity * sizeof(*(res->data)));
+	res->data = (void **)snap_alloc(capacity * sizeof(*(res->data)));
 	res->size = 0;
 	res->capacity = capacity;
 	return (res);
 }
 
 /**
-* De-allocates memory for a given Priority Queue structure .
-*/
+ * De-allocates memory for a given Priority Queue structure .
+ */
 void pqueue_delete(PQueue *q) {
 	if (NULL == q) {
 		log_debug("Priority Queue is already NULL. Nothing to free.\n");
 		return;
 	}
 	log_debug("pqueue delete\n");
-	free(q->data);
+	free((void *)q->data);
 	q->data = NULL;
 	free(q);
-	q = NULL;
 }
 
 /**
-* Adds a new element to the Priority Queue .
-*/
-void pqueue_enqueue(PQueue *q, const void *data) {
+ * Adds a new element to the Priority Queue .
+ */
+bool pqueue_enqueue(PQueue *q, const void *data) {
 	size_t i;
 	void *tmp = NULL;
 	// NP_CHECK(q);
 	if (q->size >= q->capacity) {
 		log_debug("Priority Queue is full. Cannot add another element.\n");
-		return;
+		return false;
 	}
 	/* Adds element last */
 	q->data[q->size] = (void *)data;
@@ -71,6 +71,7 @@ void pqueue_enqueue(PQueue *q, const void *data) {
 		q->data[PARENT(i)] = tmp;
 		i = PARENT(i);
 	}
+	return true;
 }
 
 void *pqueue_peek(PQueue *q) {
@@ -81,8 +82,8 @@ void *pqueue_peek(PQueue *q) {
 	return q->data[0];
 }
 /**
-* Returns the element with the biggest priority from the queue .
-*/
+ * Returns the element with the biggest priority from the queue .
+ */
 void *pqueue_dequeue(PQueue *q) {
 	void *data = NULL;
 	data = pqueue_peek(q);
@@ -97,8 +98,8 @@ void *pqueue_dequeue(PQueue *q) {
 }
 
 /**
-* Turn an "almost-heap" into a heap .
-*/
+ * Turn an "almost-heap" into a heap .
+ */
 void pqueue_heapify(PQueue *q, size_t idx) {
 	/* left index, right index, largest */
 	void *tmp = NULL;

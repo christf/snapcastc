@@ -26,7 +26,10 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "flaccodec.h"
 #include "intercom_srv.h"
+#include "jsonrpc.h"
+#include "opuscodec.h"
 #include "snapcast.h"
 #include "socket.h"
 #include "stream.h"
@@ -74,7 +77,7 @@ int tests_run = 0;
 		}                                                            \
 	} while (0)
 
-int test_vector_init() {
+int test_vector_init(void) {
 	VECTOR(int) v;
 	// initializing vector with bogus values
 	v.desc.length = 5;
@@ -86,17 +89,18 @@ int test_vector_init() {
 
 	VECTOR_ADD(v, 12);
 	_assert(v.desc.length == 1);
+	VECTOR_FREE(v);
 
 	return 0;
 }
 
-int pcmchunk_header() {
+int pcmchunk_header(void) {
 	log_error("CHUNK_HEADER_SIZE: %d\n", CHUNK_HEADER_SIZE);
-	_assert (17 == CHUNK_HEADER_SIZE);
+	_assert(17 == CHUNK_HEADER_SIZE);
 	return 0;
 }
 
-int parse_streaminfo() {
+int parse_streaminfo(void) {
 	char optarg[1024];
 	stream s = {};
 	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=opus&name=default&sampleformat=48000:16:2");
@@ -106,9 +110,9 @@ int parse_streaminfo() {
 
 	if (s.protocol != PIPE)
 		FAIL();
-	if (strcmp(s.inputpipe.fname, "/tmp/snapfifo"))
+	if (strcmp(s.inputpipe.fname, "/tmp/snapfifo") != 0)
 		FAIL();
-	if (strcmp(s.name, "default"))
+	if (strcmp(s.name, "default") != 0)
 		FAIL();
 	if (s.inputpipe.read_ms != 20)
 		FAIL();
@@ -121,10 +125,174 @@ int parse_streaminfo() {
 	if (s.inputpipe.channels != 2)
 		FAIL();
 
+	stream_free_members(&s);
 	return 0;
 }
 
-int malformed_intercom_packets() {
+int parse_streaminfo_flac(void) {
+	char optarg[1024];
+	stream s = {};
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:16:2");
+
+	if (!stream_parse(&s, optarg))
+		FAIL();
+	if (s.protocol != PIPE)
+		FAIL();
+	if (strcmp(s.inputpipe.fname, "/tmp/snapfifo") != 0)
+		FAIL();
+	if (strcmp(s.name, "default") != 0)
+		FAIL();
+	if (s.inputpipe.read_ms != 20)
+		FAIL();
+	if (s.codec != FLAC)
+		FAIL();
+	if (s.inputpipe.samples != 44100)
+		FAIL();
+	if (s.inputpipe.samplesize != 2)
+		FAIL();
+	if (s.inputpipe.channels != 2)
+		FAIL();
+
+	stream_free_members(&s);
+	return 0;
+}
+
+int parse_streaminfo_flac_rejects_non_16bit(void) {
+	char optarg[1024];
+	stream s = {};
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=20&codec=flac&name=default&sampleformat=44100:24:2");
+	if (stream_parse(&s, optarg))
+		FAIL();
+	stream_free_members(&s);
+	return 0;
+}
+
+int parse_streaminfo_pcm_rejects_oversized_chunk(void) {
+	char optarg[1024];
+	stream s = {};
+	// 48000*2*2*400/1000 = 76800 > UINT16_MAX
+	snprintf(optarg, 1024, "pipe:///tmp/snapfifo?buffer_ms=400&codec=pcm&name=default&sampleformat=48000:16:2");
+	if (stream_parse(&s, optarg))
+		FAIL();
+	stream_free_members(&s);
+	return 0;
+}
+
+int flac_roundtrip(void) {
+	flaccodec_ctx ctx = {};
+	const unsigned rates[] = {44100, 48000};
+	const unsigned channel_counts[] = {1, 2};
+
+	for (unsigned r = 0; r < sizeof(rates) / sizeof(rates[0]); r++) {
+		for (unsigned c = 0; c < sizeof(channel_counts) / sizeof(channel_counts[0]); c++) {
+			unsigned samples = rates[r];
+			unsigned channels = channel_counts[c];
+			size_t bytes = (size_t)samples * 20 / 1000 * channels * 2;
+
+			int16_t *pcm = snap_alloc(bytes);
+			for (size_t i = 0; i < bytes / 2; i++)
+				pcm[i] = (int16_t)(i * 37 % 20000 - 10000);
+
+			uint8_t *original = snap_alloc(bytes);
+			memcpy(original, pcm, bytes);
+
+			pcmChunk chunk = {
+			    .samples = samples,
+			    .channels = channels,
+			    .frame_size = 2,
+			    .size = bytes,
+			    .data = (uint8_t *)pcm,
+			    .codec = CODEC_PCM,
+			};
+
+			encode_flac_handle(&ctx, &chunk);
+			_assert(chunk.codec == CODEC_FLAC);
+			_assert(chunk.size > 0);
+			_assert(memcmp(chunk.data, "fLaC", 4) == 0);
+			_assert(chunk.data == ctx.out);
+			_assert(memcmp(original, pcm, bytes) == 0);
+
+			// the decoder frees the FLAC payload it is given; hand it a copy like the wire path does, never ctx.out
+			uint8_t *encoded = snap_alloc(chunk.size);
+			memcpy(encoded, chunk.data, chunk.size);
+			chunk.data = encoded;
+
+			_assert(chunk_decode(&chunk));
+			_assert(chunk.codec == CODEC_PCM);
+			_assert(chunk.size == bytes);
+			_assert(memcmp(chunk.data, pcm, bytes) == 0);
+
+			free(chunk.data);
+			free(original);
+			free(pcm);
+		}
+	}
+	flaccodec_ctx_free(&ctx);
+
+	return 0;
+}
+
+int flac_malformed_payload(void) {
+	uint8_t garbage[64];
+	for (size_t i = 0; i < sizeof(garbage); i++)
+		garbage[i] = (uint8_t)(i * 31 + 3);
+
+	pcmChunk chunk = {
+	    .samples = 44100,
+	    .channels = 2,
+	    .frame_size = 2,
+	    .size = sizeof(garbage),
+	    .data = snap_alloc(sizeof(garbage)),
+	    .codec = CODEC_FLAC,
+	};
+	memcpy(chunk.data, garbage, sizeof(garbage));
+
+	_assert(chunk_decode(&chunk));
+	_assert(chunk.codec == CODEC_PCM);
+	_assert(chunk.size == 44100 * 5 * 2 * 2 / 1000);
+	_assert(chunk.data[0] == 0);
+
+	free(chunk.data);
+	return 0;
+}
+
+int flac_streaminfo_mismatch(void) {
+	flaccodec_ctx ctx = {};
+	size_t bytes = (size_t)48000 * 20 / 1000 * 2 * 2;
+
+	int16_t *pcm = snap_alloc(bytes);
+	for (size_t i = 0; i < bytes / 2; i++)
+		pcm[i] = (int16_t)(i * 37 % 20000 - 10000);
+
+	pcmChunk chunk = {
+	    .samples = 48000,
+	    .channels = 2,
+	    .frame_size = 2,
+	    .size = bytes,
+	    .data = (uint8_t *)pcm,
+	    .codec = CODEC_PCM,
+	};
+
+	encode_flac_handle(&ctx, &chunk);
+	_assert(chunk.codec == CODEC_FLAC);
+
+	uint8_t *encoded = snap_alloc(chunk.size);
+	memcpy(encoded, chunk.data, chunk.size);
+	chunk.data = encoded;
+
+	chunk.samples = 44100;
+
+	_assert(chunk_decode(&chunk));
+	_assert(chunk.codec == CODEC_PCM);
+	_assert(chunk.size == 44100 * 5 * 2 * 2 / 1000);
+
+	free(chunk.data);
+	free(pcm);
+	flaccodec_ctx_free(&ctx);
+	return 0;
+}
+
+int malformed_intercom_packets(void) {
 	intercom_ctx ctx = {};
 	VECTOR_INIT(ctx.recent_packets);
 	struct in6_addr peer = {};
@@ -171,15 +339,134 @@ int malformed_intercom_packets() {
 	return 0;
 }
 
-int all_tests() {
+int codec_boundary_and_jsonrpc(void) {
+	size_t sizes[] = {2, 3, 4, 128, 65534, 65535};
+	flaccodec_ctx flac = {};
+	for (size_t i = 0; i < sizeof(sizes) / sizeof(sizes[0]); ++i) {
+		size_t bytes = sizes[i];
+		uint8_t *pcm = snap_alloc(bytes);
+		for (size_t j = 0; j < bytes; ++j)
+			pcm[j] = (uint8_t)(j * 17 + 5);
+		uint8_t *original = snap_alloc(bytes);
+		memcpy(original, pcm, bytes);
+
+		pcmChunk chunk = {
+		    .samples = 48000,
+		    .channels = 2,
+		    .frame_size = 2,
+		    .size = (uint16_t)bytes,
+		    .data = pcm,
+		    .codec = CODEC_PCM,
+		};
+		encode_flac_handle(&flac, &chunk);
+
+		if (bytes >= 4 && bytes % 4 == 0) {
+			_assert(chunk.codec == CODEC_FLAC);
+			_assert(chunk.size > 0);
+			_assert(memcmp(chunk.data, "fLaC", 4) == 0);
+			_assert(memcmp(original, pcm, bytes) == 0);
+
+			uint8_t *encoded = snap_alloc(chunk.size);
+			memcpy(encoded, chunk.data, chunk.size);
+			chunk.data = encoded;
+			_assert(chunk_decode(&chunk));
+			_assert(chunk.codec == CODEC_PCM);
+			_assert(chunk.size == bytes);
+			_assert(memcmp(chunk.data, original, bytes) == 0);
+		} else {
+			_assert(chunk.codec == CODEC_PCM);
+			_assert(chunk.data == pcm);
+			chunk.data = NULL;
+		}
+		free(chunk.data);
+		free(original);
+		free(pcm);
+	}
+	flaccodec_ctx_free(&flac);
+
+	opuscodec_ctx opus = {.mss = 1275, .bitrate = 128000};
+	snapctx.intercom_ctx.mtu = 1500;
+	opus_init_encoder(&opus, 1275, 48000, 2);
+	opus_init_decoder(&opus, 48000, 2);
+	size_t bytes = (size_t)48000 * 20 / 1000 * 2 * 2;
+	uint8_t *pcm = snap_alloc(bytes);
+	for (size_t i = 0; i < bytes / 2; ++i)
+		((int16_t *)pcm)[i] = (int16_t)(i * 37 % 20000 - 10000);
+	pcmChunk opus_chunk = {
+	    .samples = 48000,
+	    .channels = 2,
+	    .frame_size = 2,
+	    .size = (uint16_t)bytes,
+	    .data = pcm,
+	    .codec = CODEC_PCM,
+	};
+	encode_opus_handle(&opus, &opus_chunk);
+	_assert(opus_chunk.codec == CODEC_OPUS);
+	_assert(opus_chunk.size > 0 && opus_chunk.size < bytes);
+	decode_opus_handle(&opus, &opus_chunk);
+	_assert(opus_chunk.codec == CODEC_PCM);
+	_assert(opus_chunk.size == bytes);
+	free(opus_chunk.data);
+	uninit(&opus);
+
+	pcmChunk unknown = {
+	    .samples = 48000,
+	    .channels = 2,
+	    .frame_size = 2,
+	    .size = 4,
+	    .data = snap_alloc(4),
+	    .codec = 7,
+	};
+	_assert(chunk_decode(&unknown));
+	_assert(unknown.codec == CODEC_PCM);
+	_assert(unknown.size > 0);
+	free(unknown.data);
+
+	const char *lines[] = {
+	    "",
+	    "{",
+	    "{\"jsonrpc\":\"2.0\"}",
+	    "{\"jsonrpc\":\"1.0\",\"method\":\"Server.GetStatus\"}",
+	    "{\"jsonrpc\":\"2.0\",\"method\":123}",
+	    "{\"jsonrpc\":\"2.0\",\"method\":\"Server.GetStatus\",\"params\":[]}",
+	    "{\"jsonrpc\":\"2.0\",\"method\":\"Server.GetStatus\",\"params\":{\"o\":{\"a\":1},\"s\":\"x\",\"i\":3,\"d\":1.5,\"b\":true,\"n\":null}}",
+	};
+	for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+		jsonrpc_request req = {};
+		bool ok = jsonrpc_parse_string(&req, lines[i]);
+		if (ok) {
+			_assert(req.method != NULL);
+			jsonrpc_free_members(&req);
+		}
+	}
+
+	long value = 0;
+	_assert(parse_long("0", &value) && value == 0);
+	_assert(parse_long("-42", &value) && value == -42);
+	_assert(!parse_long("abc", &value));
+	_assert(!parse_long("", &value));
+	_assert(!parse_long("999999999999999999999999", &value));
+	return 0;
+}
+
+int all_tests(void) {
 	_verify(test_vector_init);
 	_verify(parse_streaminfo);
+	_verify(parse_streaminfo_flac);
+	_verify(parse_streaminfo_flac_rejects_non_16bit);
+	_verify(parse_streaminfo_pcm_rejects_oversized_chunk);
 	_verify(pcmchunk_header);
 	_verify(malformed_intercom_packets);
+	_verify(flac_roundtrip);
+	_verify(flac_malformed_payload);
+	_verify(flac_streaminfo_mismatch);
+	_verify(codec_boundary_and_jsonrpc);
 	return 0;
 }
 
 int main(int argc, char **argv) {
+	(void)argc;
+	(void)argv;
 	snapctx.verbose = true;
 	snapctx.debug = true;
 	int result = all_tests();

@@ -7,8 +7,9 @@
 
 void jsonrpc_free_members(jsonrpc_request *req) {
 	free(req->method);
+	req->method = NULL;
 
-	for (int i = VECTOR_LEN(req->parameters) - 1; i > 0; --i) {
+	for (int i = VECTOR_LEN(req->parameters) - 1; i >= 0; --i) {
 		parameter *p = &VECTOR_INDEX(req->parameters, i);
 
 		free(p->name);
@@ -23,7 +24,7 @@ void jsonrpc_free_members(jsonrpc_request *req) {
 
 void strcopy_from_json(char **dest, json_object *jobj) {
 	// this will remove quotes from strings, make sure to free the result after use
-	int len = strlen(json_object_to_json_string_ext(jobj, 0)) ;
+	int len = strlen(json_object_to_json_string_ext(jobj, 0));
 	*dest = snap_alloc(len - 1);
 	strncpy(*dest, &json_object_to_json_string_ext(jobj, 0)[1], len - 2);
 	(*dest)[len - 2] = '\0';
@@ -46,16 +47,15 @@ bool jsonrpc_parse_string(jsonrpc_request *result, const char *line) {
 		return false;
 	}
 
-	if (!json_object_object_get_ex(jobj, "jsonrpc", &jsonrpc) || !json_object_object_get_ex(jobj, "method", &method)) {
+	if (!json_object_object_get_ex(jobj, "jsonrpc", &jsonrpc) || !json_object_object_get_ex(jobj, "method", &method) ||
+	    !json_object_is_type(method, json_type_string)) {
 		log_verbose("invalid json-rpc structure: jsonrpc or method not found\n");
 		json_object_put(jobj);
-		json_object_put(jsonrpc);
-		json_object_put(method);
 		return false;
 	}
 
 	const char *version = json_object_to_json_string_ext(jsonrpc, 0);
-	if (strncmp("\"2.0\"", version, 5)) {
+	if (strncmp("\"2.0\"", version, 5) != 0) {
 		log_verbose("expecting json-rpc Version 2.0\n");
 		json_object_put(jobj);
 		return false;
@@ -98,10 +98,7 @@ bool jsonrpc_parse_string(jsonrpc_request *result, const char *line) {
 						break;
 					case json_type_object:
 						log_error("found json_type_object %s\n", key);
-						json_object *tmp = NULL;
-						if (!json_object_object_get_ex(params, key, &tmp))
-							log_error("could not get json object %s\n", key);
-						p.value.json_string = snap_strdup(json_object_to_json_string(tmp));
+						p.value.json_string = snap_strdup(json_object_to_json_string(val));
 						break;
 					case json_type_array:
 						log_error("found json_type_array - NOT IMPLEMENTED. THIS SHOULD NOT HAPPEN.\n");
@@ -117,7 +114,6 @@ bool jsonrpc_parse_string(jsonrpc_request *result, const char *line) {
 			log_error("Passing parameters as array is not implemented. Ignoring input.\n");
 			jsonrpc_free_members(result);
 			json_object_put(jobj);
-			json_object_put(params);
 			return false;
 		}
 	}

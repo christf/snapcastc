@@ -23,7 +23,7 @@ const char *print_inputpipe_status(int status);
 const char *print_chunk(pcmChunk *chunk);
 
 int max(const int a, const int b);
+bool parse_long(const char *str, long *out);
 
 void add_fd(int efd, int fd, uint32_t events);
 void del_fd(int efd, int fd);
-

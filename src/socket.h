@@ -1,5 +1,6 @@
 #pragma once
 
+#include "jsonrpc.h"
 #include "vector.h"
 
 #include <inttypes.h>
@@ -36,3 +37,4 @@ int socket_handle_in(socket_ctx *ctx);
 bool socket_get_client(socket_ctx *ctx, socketclient **sc_dest, int fd);
 int socket_handle_client(socket_ctx *ctx, socketclient *sc);
 void socket_client_remove(socket_ctx *ctx, socketclient *sc);
+int handle_request(jsonrpc_request *request, int fd);

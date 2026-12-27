@@ -1,14 +1,15 @@
 #pragma once
 
 #include "client.h"
+#include "flaccodec.h"
 #include "inputpipe.h"
 #include "opuscodec.h"
-#include "vector.h"
 #include "packet_types.h"
+#include "vector.h"
 
 #include <stdbool.h>
 
-enum codec { PCM = 1, OPUS, INVALID };
+enum codec { PCM = 1, OPUS, FLAC, INVALID };
 enum protocol { PIPE = 1 };
 
 typedef struct {
@@ -21,6 +22,7 @@ typedef struct {
 	enum codec codec;
 	enum protocol protocol;
 	opuscodec_ctx opuscodec_ctx;
+	flaccodec_ctx flaccodec_ctx;
 
 	client_vector clients;
 	VECTOR(audio_packet) packet_buffer;
@@ -43,4 +45,3 @@ void stream_client_remove(stream *s, client_t *c);
 int stream_free_members(stream *s);
 bool stream_parse(stream *s, const char *raw);
 void stream_init(stream *s);
-

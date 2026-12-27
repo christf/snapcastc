@@ -30,6 +30,8 @@
 */
 
 #include "vector.h"
+
+#include <stdint.h>
 #include "alloc.h"
 
 #include <string.h>
@@ -55,7 +57,8 @@ void _snap_vector_resize(snap_vector_desc_t *desc, void **data, size_t n, size_t
 		n = n * 3 / 2;
 	}
 
-	while (alloc < n) alloc <<= 1;
+	while (alloc < n)
+		alloc <<= 1;
 
 	if (alloc != desc->allocated) {
 		desc->allocated = alloc;
@@ -71,7 +74,7 @@ void _snap_vector_resize(snap_vector_desc_t *desc, void **data, size_t n, size_t
 void *_snap_vector_insert(snap_vector_desc_t *desc, void **data, void *element, size_t pos, size_t elemsize) {
 	_snap_vector_resize(desc, data, desc->length + 1, elemsize);
 
-	void *p = *data + pos * elemsize;
+	uint8_t *p = (uint8_t *)*data + pos * elemsize;
 
 	memmove(p + elemsize, p, (desc->length - pos - 1) * elemsize);
 	memcpy(p, element, elemsize);
@@ -84,7 +87,7 @@ void *_snap_vector_insert(snap_vector_desc_t *desc, void **data, void *element, 
    Internal function, use VECTOR_DELETE() instead.
 */
 void _snap_vector_delete(snap_vector_desc_t *desc, void **data, size_t pos, size_t elemsize) {
-	void *p = *data + pos * elemsize;
+	uint8_t *p = (uint8_t *)*data + pos * elemsize;
 	memmove(p, p + elemsize, (desc->length - pos - 1) * elemsize);
 
 	_snap_vector_resize(desc, data, desc->length - 1, elemsize);

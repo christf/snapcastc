@@ -5,6 +5,6 @@ FROM debian:13.8-slim
 COPY debian/control /tmp/control
 RUN apt-get update && \
     BUILD_DEPS="$(perl -ne 'next if /^#/; $p=(s/^Build-Depends:\s*/ / or (/^ / and $p)); s/,|\n|\([^\)]+\)//mg; print if $p' < /tmp/control)" && \
-    apt-get install -y $BUILD_DEPS devscripts
+    apt-get install -y $BUILD_DEPS devscripts clang-format
 
 CMD ['make']

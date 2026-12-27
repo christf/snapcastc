@@ -1,5 +1,6 @@
 #include "pcmchunk.h"
 #include "alloc.h"
+#include "flaccodec.h"
 #include "opuscodec.h"
 #include "snapcast.h"
 #include "util.h"
@@ -8,14 +9,13 @@
 #include <time.h>
 #include "timespec.h"
 
-#define EMPTY_CHUNK_SIZE_MS 5
-
 static opuscodec_ctx opuscodec;
 
 void get_emptychunk(pcmChunk *ret, unsigned int length_ms) {
 	if (!ret)
 		return;
-	ret->size = ret->samples * length_ms * ret->channels * ret->frame_size / 1000;
+	uint64_t bytes = (uint64_t)ret->samples * length_ms * ret->channels * ret->frame_size / 1000;
+	ret->size = bytes > UINT16_MAX ? UINT16_MAX : (uint16_t)bytes;
 	ret->play_at_tv_sec = 0L;
 	ret->play_at_tv_nsec = 0L;
 	ret->data = snap_alloc0(ret->size);
@@ -28,7 +28,7 @@ struct timespec chunk_get_play_at(pcmChunk *chunk) {
 }
 
 int chunk_getduration_ms(pcmChunk *chunk) {
-	chunk_decode(chunk); // chunk must be in pcm format to obtain the correct duration
+	chunk_decode(chunk);  // chunk must be in pcm format to obtain the correct duration
 	return (chunk->channels && chunk->frame_size && chunk->samples) ? 1000 * chunk->size / chunk->channels / chunk->frame_size / chunk->samples
 									: 0;
 }
@@ -36,12 +36,31 @@ int chunk_getduration_ms(pcmChunk *chunk) {
 bool chunk_is_empty(pcmChunk *c) { return !(c && c->play_at_tv_sec); }
 
 bool chunk_decode(pcmChunk *c) {
-	if (c && c->codec == CODEC_OPUS) {
+	if (!c)
+		return false;
+	if (c->codec == CODEC_OPUS) {
 		decode_opus_handle(&opuscodec, c);
 		return true;
+	} else if (c->codec == CODEC_FLAC) {
+		decode_flac_handle(c);
+		return true;
+	} else if (c->codec != CODEC_PCM) {
+		log_error("unknown transport codec %u in audio chunk; a client upgrade may be required\n", c->codec);
+		free(c->data);
+		c->data = NULL;
+		c->size = 0;
+		pcmChunk empty = {
+		    .samples = c->samples,
+		    .channels = c->channels,
+		    .frame_size = c->frame_size,
+		};
+		get_emptychunk(&empty, EMPTY_CHUNK_SIZE_MS);
+		c->data = empty.data;
+		c->size = empty.size;
+		c->codec = CODEC_PCM;
+		return true;
 	}
-	else
-		return false;
+	return false;
 }
 
 void chunk_ntoh(pcmChunk *chunk) {

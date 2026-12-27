@@ -90,10 +90,10 @@ void intercom_send_audio_to_client(const client_t *client, audio_packet *ap) {
 }
 
 bool intercom_set_volume(intercom_ctx *ctx, const client_t *client, uint8_t volume) {
+	(void)ctx;
 	int packet_len = 0;
 	uint8_t packet[sizeof(intercom_packet_op) + sizeof(tlv_op) + sizeof(volume)];
 
-	stream *s = stream_find(client);
 	packet_len = assemble_header(&((intercom_packet_op *)packet)->hdr, SERVER_OPERATION, NULL, client->id);
 	packet_len += assemble_volume(&packet[packet_len], volume);
 
@@ -101,10 +101,10 @@ bool intercom_set_volume(intercom_ctx *ctx, const client_t *client, uint8_t volu
 }
 
 bool intercom_stop_client(intercom_ctx *ctx, const client_t *client) {
+	(void)ctx;
 	int packet_len = 0;
 	uint8_t packet[sizeof(intercom_packet_op) + sizeof(tlv_op)];
 
-	stream *s = stream_find(client);
 	packet_len = assemble_header(&((intercom_packet_op *)packet)->hdr, SERVER_OPERATION, NULL, client->id);
 	packet_len += assemble_stop(&packet[packet_len]);
 
@@ -113,8 +113,8 @@ bool intercom_stop_client(intercom_ctx *ctx, const client_t *client) {
 
 /** send chunk to all clients that are currently active
  */
-void intercom_send_audio(intercom_ctx *ctx, stream *s) {
-	pcmChunk *chunk = &(s->inputpipe.chunk);
+void intercom_send_audio(intercom_ctx *ctx, stream *s, pcmChunk *chunk) {
+	(void)ctx;
 	uint8_t packet[sizeof(intercom_packet_audio) + CHUNK_HEADER_SIZE + chunk->size];
 
 	ssize_t packet_len;
@@ -158,6 +158,7 @@ void intercom_send_audio(intercom_ctx *ctx, stream *s) {
 }
 
 bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *packet, int packet_len, struct in6_addr *peer, uint16_t port) {
+	(void)ctx;
 	/*
 	** on hello: send stream info, add client to clientmgr
 	** on request: resend packets with the referenced seqno
@@ -170,11 +171,11 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 	uint32_t nonce;
 
 	while (currentoffset < packet_len) {
+		size_t remaining = (size_t)(packet_len - currentoffset);
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
-		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
-		    packetpointer[1] > packet_len - currentoffset || (type == HELLO && packetpointer[1] < sizeof(tlv_hello)) ||
-		    (type == REQUEST && packetpointer[1] < sizeof(tlv_request))) {
+		if (remaining < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) || packetpointer[1] > remaining ||
+		    (type == HELLO && packetpointer[1] < sizeof(tlv_hello)) || (type == REQUEST && packetpointer[1] < sizeof(tlv_request))) {
 			log_error("dropping malformed client operation segment at offset %d\n", currentoffset);
 			break;
 		}
@@ -191,7 +192,7 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 				stream *s = cs.stream;
 				currentoffset += parse_request(packetpointer, &nonce);
 				log_verbose("RECEIVED REQUEST for packet %zu from %zu\n", nonce, ntohs(packet->hdr.clientid));
-				if (s) {
+				if (s && cs.client) {
 					log_verbose("handling request - found stream\n");
 					audio_packet key = {.nonce = nonce};
 					audio_packet *ap = VECTOR_LSEARCH(&key, s->packet_buffer, cmp_audiopacket);
@@ -202,14 +203,13 @@ bool intercom_handle_client_operation(intercom_ctx *ctx, intercom_packet_op *pac
 						log_error("ERROR: could not satisfy request to re-send packet %lu to client %zu\n", nonce,
 							  ntohs(packet->hdr.clientid));
 					}
-				} 
-				else {
+				} else {
 					log_error("RECEIVED REQUEST FROM CLIENT THAT COULDN'T BE ASSIGNED TO STREAM. THIS IS A BUG.\n");
 				}
 				break;
 			default:
 				log_error("unknown segment of type %i found in client operation packet. Ignoring this piece\n", type);
-				print_packet((uint8_t*)packet, packet_len);
+				print_packet((uint8_t *)packet, packet_len);
 				currentoffset += tlv_get_length(packetpointer);
 				break;
 		}
@@ -231,8 +231,8 @@ void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_l
 		if (hdr->type == CLIENT_OPERATION)
 			intercom_handle_client_operation(ctx, (intercom_packet_op *)packet, packet_len, peer, port);
 	} else {
-		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n", hdr->version,
-			  print_ip(peer), port);
+		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n",
+			  hdr->version, print_ip(peer), port);
 	}
 }
 

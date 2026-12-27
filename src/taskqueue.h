@@ -20,7 +20,7 @@ struct taskqueue {
 	taskqueue_t *children; /**< Heap children */
 
 	struct timespec due; /**< The priority */
-	bool running; /**< Set when task is running to deal with concurrent modification */
+	bool running;	     /**< Set when task is running to deal with concurrent modification */
 
 	void (*function)(void *);
 	void (*cleanup)(void *);
@@ -28,7 +28,7 @@ struct taskqueue {
 };
 
 /** Checks if an element is currently part of a priority queue */
-static inline bool taskqueue_linked(taskqueue_t *elem) { return elem->pprev; }
+static inline bool taskqueue_linked(taskqueue_t *elem) { return elem && elem->pprev; }
 
 void taskqueue_insert(taskqueue_t **queue, taskqueue_t *elem);
 void taskqueue_remove(taskqueue_t *elem);
@@ -37,6 +37,5 @@ void taskqueue_init(taskqueue_ctx *ctx);
 void taskqueue_run(taskqueue_ctx *ctx);
 void taskqueue_schedule(taskqueue_ctx *ctx);
 void drop_task(taskqueue_ctx *ctx, taskqueue_t *elem);
-taskqueue_t *post_task(taskqueue_ctx *ctx, time_t timeout, long millisecs, void (*function)(void *), void (*cleanup)(void *),
-		       void *data);
+taskqueue_t *post_task(taskqueue_ctx *ctx, time_t timeout, long millisecs, void (*function)(void *), void (*cleanup)(void *), void *data);
 bool reschedule_task(taskqueue_ctx *ctx, taskqueue_t *task, time_t timeout, long millisecs);

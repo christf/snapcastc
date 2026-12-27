@@ -42,7 +42,7 @@
 
 #define COLD_START_OFFSET_MS 100
 
-bool is_chunk_complete(inputpipe_ctx *ctx) { return (ctx->chunksize == ctx->data_read); }
+bool is_chunk_complete(inputpipe_ctx *ctx) { return (ctx->data_read >= 0 && ctx->chunksize == (size_t)ctx->data_read); }
 
 void set_idle(void *d) {
 	inputpipe_ctx *ctx = (inputpipe_ctx *)d;

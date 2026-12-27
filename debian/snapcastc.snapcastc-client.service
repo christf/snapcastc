@@ -1,6 +1,7 @@
 [Unit]
 Description=SnapCastC Client
 After=network-online.target
+Wants=network-online.target
 
 [Service]
 EnvironmentFile=-/etc/default/snapcastc
@@ -10,6 +11,33 @@ KillMode=process
 Restart=on-failure
 RestartPreventExitStatus=255
 RestartSec=15s
+
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=no
+ProtectHome=true
+ProtectSystem=strict
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+RestrictSUIDSGID=true
+RemoveIPC=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+DevicePolicy=closed
+DeviceAllow=char-sound rw
+DeviceAllow=char-random rw
+DeviceAllow=char-urandom rw
+CPUQuota=150%
+MemoryMax=256M
+TasksMax=128
 
 [Install]
 WantedBy=multi-user.target

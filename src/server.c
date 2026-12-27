@@ -26,6 +26,7 @@
 
 #include "alloc.h"
 #include "error.h"
+#include "flaccodec.h"
 #include "inputpipe.h"
 #include "intercom_srv.h"
 #include "opuscodec.h"
@@ -42,6 +43,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <limits.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -53,14 +55,37 @@
 
 snapctx_t snapctx = {};
 
+static pcmChunk silence_chunk(const pcmChunk *in) {
+	uint64_t duration_ms = 0;
+	if (in->samples && in->channels && in->frame_size)
+		duration_ms = (uint64_t)1000 * in->size / in->channels / in->frame_size / in->samples;
+
+	pcmChunk silent = {
+	    .samples = in->samples,
+	    .channels = in->channels,
+	    .frame_size = in->frame_size,
+	    .play_at_tv_sec = in->play_at_tv_sec,
+	    .play_at_tv_nsec = in->play_at_tv_nsec,
+	    .codec = CODEC_PCM,
+	};
+	get_emptychunk(&silent, duration_ms > UINT16_MAX ? UINT16_MAX : (unsigned int)duration_ms);
+	log_error("sending silence instead of an unencodable chunk\n");
+	return silent;
+}
+
 void sig_term_handler(int signum, siginfo_t *info, void *ptr) {
-	write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG));
+	(void)signum;
+	(void)info;
+	(void)ptr;
+	if (write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG)) < 0) {
+		_exit(EXIT_FAILURE);
+	}
 	_exit(EXIT_SUCCESS);
 }
 
 bool is_inputpipe(int fd) { return !!stream_find_fd(fd); }
 
-void loop() {
+void loop(void) {
 	int maxevents = 64;
 	struct epoll_event *events;
 
@@ -125,8 +150,29 @@ void loop() {
 						    "and resumed.\n* The server is too slow to cope\n");
 						clientmgr_stop_clients(s);
 					}
-					encode_opus_handle(&s->opuscodec_ctx, &s->inputpipe.chunk);
-					intercom_send_audio(&snapctx.intercom_ctx, s);
+					if (s->codec == FLAC) {
+						// encode into a copy: flaccodec owns the output buffer and inputpipe.chunk must stay readable for the
+						// next read()
+						pcmChunk chunk = s->inputpipe.chunk;
+						encode_flac_handle(&s->flaccodec_ctx, &chunk);
+						bool silent = chunk.codec != CODEC_FLAC;
+						if (silent)
+							chunk = silence_chunk(&s->inputpipe.chunk);
+						intercom_send_audio(&snapctx.intercom_ctx, s, &chunk);
+						if (silent)
+							free(chunk.data);
+					} else if (s->codec == PCM) {
+						intercom_send_audio(&snapctx.intercom_ctx, s, &s->inputpipe.chunk);
+					} else {
+						pcmChunk chunk = s->inputpipe.chunk;
+						encode_opus_handle(&s->opuscodec_ctx, &chunk);
+						bool silent = chunk.codec != CODEC_OPUS;
+						if (silent)
+							chunk = silence_chunk(&s->inputpipe.chunk);
+						intercom_send_audio(&snapctx.intercom_ctx, s, &chunk);
+						if (silent)
+							free(chunk.data);
+					}
 					// print_packet(s->inputpipe.chunk.data, s->inputpipe.chunk.size);
 				}
 			} else if ((snapctx.intercom_ctx.fd == events[i].data.fd) && (events[i].events & EPOLLIN)) {
@@ -175,7 +221,7 @@ void loop() {
 	free(events);
 }
 
-void usage() {
+void usage(void) {
 	// TODO: write complete help message
 	puts("snapcast-server -b bufferMs -s <inputpipe>\n");
 	puts("b	<num>		buffer <num> Ms of audio data");
@@ -192,11 +238,11 @@ void usage() {
 	puts(
 	    "example: snapcast-server -b 10000 "
 	    "-s 'pipe:///tmp/snapcast?buffer_ms=120&name=default&sampleformat=48000:16:2&codec=opus'"
-		"-s 'pipe:///tmp/snapcast1?buffer_ms=120&name=rammstein&sampleformat=48000:16:2&codec=opus'"
-		"-p 1704 -v");
+	    "-s 'pipe:///tmp/snapcast1?buffer_ms=120&name=rammstein&sampleformat=48000:16:2&codec=opus'"
+	    "-p 1704 -v");
 }
 
-void catch_sigterm() {
+void catch_sigterm(void) {
 	static struct sigaction _sigact;
 
 	memset(&_sigact, 0, sizeof(_sigact));
@@ -220,7 +266,8 @@ int main(int argc, char *argv[]) {
 	int option_index = 0;
 	struct option long_options[] = {{"help", 0, NULL, 'h'}, {"version", 0, NULL, 'V'}};
 	int c;
-	while ((c = getopt_long(argc, argv, "Vvdhs:b:p:P:", long_options, &option_index)) != -1) switch (c) {
+	while ((c = getopt_long(argc, argv, "Vvdhs:b:p:P:", long_options, &option_index)) != -1)
+		switch (c) {
 			case 'V':
 				printf("snapclient %s\n", SOURCE_VERSION);
 #if defined(GIT_BRANCH) && defined(GIT_COMMIT_HASH)
@@ -229,19 +276,31 @@ int main(int argc, char *argv[]) {
 				exit(EXIT_SUCCESS);
 			case 'd':
 				snapctx.debug = true;
-			/* Falls through. */
+				__attribute__((fallthrough));
 			case 'v':
 				snapctx.verbose = true;
 				break;
-			case 'P':
-				snapctx.socket_ctx.port = atoi(optarg);
+			case 'P': {
+				long port = 0;
+				if (!parse_long(optarg, &port) || port < 1 || port > UINT16_MAX)
+					exit_error("invalid port for -P (%s)\n", optarg);
+				snapctx.socket_ctx.port = (uint16_t)port;
 				break;
-			case 'p':
-				snapctx.intercom_ctx.port = atoi(optarg);
+			}
+			case 'p': {
+				long port = 0;
+				if (!parse_long(optarg, &port) || port < 1 || port > UINT16_MAX)
+					exit_error("invalid port for -p (%s)\n", optarg);
+				snapctx.intercom_ctx.port = (uint16_t)port;
 				break;
-			case 'b':
-				snapctx.bufferms = atoi(optarg);
+			}
+			case 'b': {
+				long bufferms = 0;
+				if (!parse_long(optarg, &bufferms) || bufferms < 0 || bufferms > INT_MAX)
+					exit_error("invalid buffer size for -b (%s)\n", optarg);
+				snapctx.bufferms = (int)bufferms;
 				break;
+			}
 			case 's':
 				input = true;
 				stream s = {};

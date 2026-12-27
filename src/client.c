@@ -27,6 +27,7 @@
 #include "alloc.h"
 #include "alsaplayer.h"
 #include "error.h"
+#include "intercom_client.h"
 #include "pcmchunk.h"
 #include "snapcast.h"
 #include "syscallwrappers.h"
@@ -34,7 +35,6 @@
 #include "util.h"
 #include "vector.h"
 #include "version.h"
-#include "intercom_client.h"
 
 #define SIGTERM_MSG "Exiting.\n"
 
@@ -56,13 +56,18 @@
 snapctx_t snapctx = {};
 
 void sig_term_handler(int signum, siginfo_t *info, void *ptr) {
+	(void)signum;
+	(void)info;
+	(void)ptr;
 	alsaplayer_remove_task(&snapctx.alsaplayer_ctx);
 	alsaplayer_uninit(&snapctx.alsaplayer_ctx);
-	write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG));
+	if (write(STDERR_FILENO, SIGTERM_MSG, sizeof(SIGTERM_MSG)) < 0) {
+		_exit(EXIT_FAILURE);
+	}
 	_exit(EXIT_SUCCESS);
 }
 
-int alsa_get_fd_amount() {
+int alsa_get_fd_amount(void) {
 	int fd_amount;
 
 	alsaplayer_ctx aplay_tmp_ctx = {
@@ -85,15 +90,18 @@ int alsa_get_fd_amount() {
 }
 
 void resume_polling(void *d) {
-	struct pollfd *fds = (struct pollfd*)d;
+	struct pollfd *fds = (struct pollfd *)d;
 	fds->fd = snapctx.intercom_ctx.fd;
 }
 
-void loop() {
-	int fd_index = 0;
-	fd_index += alsa_get_fd_amount();
-	struct pollfd fds[fd_index + 2];  // allocate fds for alsa events
-	snapctx.alsaplayer_ctx.main_poll_fd = fds;  // alsa fds must be the first
+#define ALSA_POLLFD_SLACK 8
+
+void loop(void) {
+	int fd_index = alsa_get_fd_amount();
+	int fd_capacity = fd_index + ALSA_POLLFD_SLACK + 2;
+	struct pollfd *fds = snap_alloc(fd_capacity * sizeof(*fds));  // allocate fds for alsa events
+	snapctx.alsaplayer_ctx.main_poll_fd = fds;		      // alsa fds must be the first
+	snapctx.alsaplayer_ctx.main_poll_fd_capacity = fd_index + ALSA_POLLFD_SLACK;
 
 	// Alsa will be initialized when first packets arrive.
 	for (int i = 0; i < fd_index; i++) {
@@ -138,14 +146,14 @@ void loop() {
 					} else if ((fds[i].revents & POLLIN) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
 						log_debug("intercom ready for IO\n");
 						intercom_handle_in(&snapctx.intercom_ctx, fds[i].fd);
-					} else if (( fds[i].revents & POLLERR) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
+					} else if ((fds[i].revents & POLLERR) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
 						log_error("Error on network layer, could not reach server. Re-initializing.\n");
 						intercom_uninit(&snapctx.intercom_ctx);
 						alsaplayer_uninit(&snapctx.alsaplayer_ctx);
-						post_task(&snapctx.taskqueue_ctx, 1, 0, intercom_reinit, NULL, (void*)&snapctx.intercom_ctx);
-					} else if (( fds[i].revents & POLLNVAL) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
-						fds[fd_index-1].fd = -1;
-						post_task(&snapctx.taskqueue_ctx, 1, 0, resume_polling, NULL, &fds[fd_index-1]);
+						post_task(&snapctx.taskqueue_ctx, 1, 0, intercom_reinit, NULL, (void *)&snapctx.intercom_ctx);
+					} else if ((fds[i].revents & POLLNVAL) && (fds[i].fd == snapctx.intercom_ctx.fd)) {
+						fds[fd_index - 1].fd = -1;
+						post_task(&snapctx.taskqueue_ctx, 1, 0, resume_polling, NULL, &fds[fd_index - 1]);
 					} else if ((fds[i].revents & POLLOUT) && (is_alsafd(fds[i].fd, &snapctx.alsaplayer_ctx))) {
 						log_debug("alsa device ready for IO\n");
 						alsaplayer_handle(&snapctx.alsaplayer_ctx);
@@ -159,8 +167,10 @@ void loop() {
 	}
 }
 
-void usage() {
-	puts("snapclient [-l | -H <servername> [-L <latency_ms>] [-p <serverport>] [-c <card>] [-m <mixer>] [-s <pcm name>] [-i <clientID>]  [-v] [-d] ] ");
+void usage(void) {
+	puts(
+	    "snapclient [-l | -H <servername> [-L <latency_ms>] [-p <serverport>] [-c <card>] [-m <mixer>] [-s <pcm name>] [-i <clientID>]  [-v] "
+	    "[-d] ] ");
 	puts("");
 	puts("-l		list pcm devices");
 	puts("-L		set pcm latency");
@@ -169,7 +179,7 @@ void usage() {
 	puts("example: snapcast-client -H media -c hw:1 -m snapclient -s snapclient -i 2 -v");
 }
 
-void catch_sigterm() {
+void catch_sigterm(void) {
 	static struct sigaction _sigact;
 
 	memset(&_sigact, 0, sizeof(_sigact));
@@ -221,13 +231,17 @@ int main(int argc, char *argv[]) {
 			case 'l':
 				alsaplayer_pcm_list();
 				exit(EXIT_SUCCESS);
-			case 'p':
-				snapctx.intercom_ctx.port = atoi(optarg);
+			case 'p': {
+				long port = 0;
+				if (!parse_long(optarg, &port) || port < 1 || port > UINT16_MAX)
+					exit_error("invalid port for -p (%s)\n", optarg);
+				snapctx.intercom_ctx.port = (uint16_t)port;
 				break;
+			}
 			case 'i':
 				errno = 0;
 				snapctx.intercom_ctx.nodeid = strtoul(optarg, NULL, 10);
-				if (errno == ERANGE || (errno != 0 && snapctx.intercom_ctx.nodeid == 0 ) || snapctx.intercom_ctx.nodeid == 0 )
+				if (errno == ERANGE || (errno != 0 && snapctx.intercom_ctx.nodeid == 0) || snapctx.intercom_ctx.nodeid == 0)
 					exit_errno("unable to parse parameter for -i (%s)", optarg);
 				break;
 			case 'H':
@@ -235,13 +249,17 @@ int main(int argc, char *argv[]) {
 				break;
 			case 'd':
 				snapctx.debug = true;
-			/* Falls through. */
+				__attribute__((fallthrough));
 			case 'v':
 				snapctx.verbose = true;
 				break;
-			case 'L':
-				snapctx.alsaplayer_ctx.latency_ms = atol(optarg);
+			case 'L': {
+				long latency = 0;
+				if (!parse_long(optarg, &latency) || latency < 0)
+					exit_error("invalid latency for -L (%s)\n", optarg);
+				snapctx.alsaplayer_ctx.latency_ms = latency;
 				break;
+			}
 			case 'h':
 			default:
 				usage();

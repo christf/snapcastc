@@ -1,0 +1,17 @@
+add_executable(fuzz-client client_fuzz.c $<TARGET_OBJECTS:client_deps> $<TARGET_OBJECTS:common_libs>)
+add_executable(fuzz-server server_fuzz.c $<TARGET_OBJECTS:server_deps> $<TARGET_OBJECTS:common_libs>)
+add_executable(fuzz-codec codec_fuzz.c $<TARGET_OBJECTS:server_deps> $<TARGET_OBJECTS:common_libs>)
+
+if (WITH_MSAN)
+	target_sources(fuzz-client PRIVATE msan_alsa_stub.c)
+	target_link_options(fuzz-client PRIVATE -Wl,--wrap=snd_pcm_open)
+	target_compile_definitions(fuzz-codec PRIVATE FUZZ_MSAN=1)
+endif (WITH_MSAN)
+
+foreach(target fuzz-client fuzz-server fuzz-codec)
+	target_sources(${target} PRIVATE fuzz_clock.c)
+	target_include_directories(${target} PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_BINARY_DIR}/src)
+	target_compile_options(${target} PRIVATE -std=gnu11 -fsanitize=${FUZZ_SANITIZERS} -fno-omit-frame-pointer -g)
+	target_link_options(${target} PRIVATE -fsanitize=${FUZZ_SANITIZERS})
+	target_link_libraries(${target} ${JSON_C_LIBRARIES} ${ALSA_LIBRARIES})
+endforeach()

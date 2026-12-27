@@ -18,8 +18,8 @@
 */
 
 /**
-* Priority Queue Structure
-*/
+ * Priority Queue Structure
+ */
 typedef struct PQueue_s {
 	/* The actual size of heap at a certain time */
 	size_t size;
@@ -40,7 +40,7 @@ PQueue *pqueue_new(int (*cmp)(const void *d1, const void *d2), size_t capacity);
 void pqueue_delete(PQueue *q);
 
 /** Add an element inside the Priority Queue */
-void pqueue_enqueue(PQueue *q, const void *data);
+bool pqueue_enqueue(PQueue *q, const void *data);
 
 /** Removes the element with the greatest priority from within the Queue */
 void *pqueue_dequeue(PQueue *q);

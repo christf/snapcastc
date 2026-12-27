@@ -1,9 +1,9 @@
 #include "alsaplayer.h"
 #include "alloc.h"
+#include "intercom_client.h"
 #include "snapcast.h"
 #include "syscallwrappers.h"
 #include "util.h"
-#include "intercom_client.h"
 
 #include <alsa/asoundlib.h>
 #include <math.h>
@@ -23,7 +23,7 @@ void adjust_speed_rubber(pcmChunk *chunk, double factor) {
 	RubberBandState rbs = rubberband_new(chunk->samples, chunk->channels, RubberBandOptionProcessRealTime, factor, 1);
 
 	uint16_t inframes = chunk->size / chunk->channels / chunk->frame_size;
-	uint16_t outframes = chunk->size / chunk->channels / chunk->frame_size * factor;
+	uint16_t outframes = (uint16_t)((double)inframes * factor);
 
 	rubberband_set_expected_input_duration(rbs, snapctx.alsaplayer_ctx.frames);
 	unsigned int required = rubberband_get_samples_required(rbs);
@@ -68,7 +68,8 @@ void adjust_speed_simple(pcmChunk *chunk, double factor) {
 	} else {
 		uint8_t *out = snap_alloc(chunk->size + chunk->channels * chunk->frame_size);
 		memcpy(out, chunk->data, chunk->size);
-		memcpy(&out[chunk->size], &chunk->data[chunk->size - chunk->channels * chunk->frame_size], chunk->channels * chunk->frame_size);
+		size_t framebytes = (size_t)chunk->channels * chunk->frame_size;
+		memcpy(&out[chunk->size], &chunk->data[chunk->size - framebytes], framebytes);
 		free(chunk->data);
 		chunk->data = out;
 		chunk->size = chunk->size + chunk->channels * chunk->frame_size;
@@ -81,7 +82,7 @@ void adjust_speed(pcmChunk *chunk, const struct timespec starting_playback) {
 	struct timespec chunk_play_end = timeAddMs(&starting_playback, chunk_getduration_ms(chunk));
 	timediff tdiff = timeSub(&chunk_play_end, &nextchunk_playat);
 
-	factor = (1 - (tdiff.sign * ((double)(tdiff.time.tv_sec * 100 + tdiff.time.tv_nsec / 100000L) / chunk_getduration_ms(chunk) / 10)));
+	factor = (1 - (tdiff.sign * ((tdiff.time.tv_sec * 100.0 + (double)tdiff.time.tv_nsec / 100000L) / chunk_getduration_ms(chunk) / 10)));
 	if (factor > 2)
 		factor = 2;
 	if (factor < 0.5)
@@ -94,6 +95,7 @@ void adjust_speed(pcmChunk *chunk, const struct timespec starting_playback) {
 }
 
 void decode_first_input(void *d) {
+	(void)d;
 	pcmChunk *p;
 	intercom_peeknextaudiochunk(&snapctx.intercom_ctx, &p);
 	if (chunk_decode(p))
@@ -174,7 +176,7 @@ int getchunk(pcmChunk *p, size_t delay_frames) {
 }
 
 void alsaplayer_handle(alsaplayer_ctx *ctx) {
-	int pcm;
+	snd_pcm_sframes_t pcm;
 	snd_pcm_sframes_t delayp = 0;
 	pcmChunk chunk = {};
 	// initialize chunk. This will only be used if empty chunks are generated because of timing issues
@@ -199,7 +201,7 @@ void alsaplayer_handle(alsaplayer_ctx *ctx) {
 
 	if (ret == 0) {
 		log_error("end of data\n");
-	} else if (ret == -1) {  // dropping chunk
+	} else if (ret == -1) {	 // dropping chunk
 		return;
 	}
 
@@ -247,7 +249,7 @@ void alsaplayer_uninit_task(void *d) {
 	alsaplayer_uninit(ctx);
 }
 
-void alsaplayer_pcm_list() {
+void alsaplayer_pcm_list(void) {
 	void **hints, **n;
 	char *name, *descr, *io;
 	pcm pcmDevice;
@@ -285,7 +287,6 @@ void alsaplayer_pcm_list() {
 }
 
 void alsaplayer_remove_task(alsaplayer_ctx *ctx) {
-
 	if (ctx->close_task) {
 		drop_task(&snapctx.taskqueue_ctx, ctx->close_task);
 	}
@@ -298,35 +299,61 @@ void alsaplayer_uninit(alsaplayer_ctx *ctx) {
 		return;
 	}
 
-	snd_pcm_nonblock(ctx->pcm_handle, 0);
-	snd_pcm_drain(ctx->pcm_handle);
-	snd_pcm_hw_free(ctx->pcm_handle);
-	snd_pcm_close(ctx->pcm_handle);
+	if (ctx->pcm_handle) {
+		snd_pcm_nonblock(ctx->pcm_handle, 0);
+		snd_pcm_drain(ctx->pcm_handle);
+		snd_pcm_hw_free(ctx->pcm_handle);
+		snd_pcm_close(ctx->pcm_handle);
+	}
 	snd_config_update_free_global();
 	ctx->initialized = ctx->playing = false;
 	free(ctx->ufds);
-	free(ctx->params);
+	ctx->ufds = NULL;
+	if (ctx->params)
+		snd_pcm_hw_params_free(ctx->params);
+	ctx->params = NULL;
+	ctx->pcm_handle = NULL;
 
 	if (ctx->main_poll_fd)
-		for (int i = 0; i < ctx->pollfd_count; ++i) {
+		for (int i = 0; i < ctx->pollfd_count && i < ctx->main_poll_fd_capacity; ++i) {
 			log_verbose("uninitializing alsa fd %d on index %d\n", ctx->main_poll_fd[i].fd, i);
 			ctx->main_poll_fd[i].fd = -(ctx->main_poll_fd[i]).fd;
 		}
-	if (ctx->close_task)
+	if (ctx->close_task) {
 		drop_task(&snapctx.taskqueue_ctx, ctx->close_task);
+		ctx->close_task = NULL;
+	}
+}
 
-	ctx = NULL;
+static void alsaplayer_init_cleanup(alsaplayer_ctx *ctx) {
+	if (ctx->params) {
+		snd_pcm_hw_params_free(ctx->params);
+		ctx->params = NULL;
+	}
+	if (ctx->pcm_handle) {
+		snd_pcm_close(ctx->pcm_handle);
+		ctx->pcm_handle = NULL;
+	}
+	snd_config_update_free_global();
 }
 
 void init_alsafd(alsaplayer_ctx *ctx) {
+	if (!ctx->initialized || !ctx->pcm_handle)
+		return;
+	if (!ctx->main_poll_fd || ctx->pollfd_count > ctx->main_poll_fd_capacity) {
+		log_error("ALSA requires %d poll descriptors but only %d slots are available\n", ctx->pollfd_count, ctx->main_poll_fd_capacity);
+		alsaplayer_uninit(ctx);
+		return;
+	}
 	int err = 0;
 	if ((err = snd_pcm_poll_descriptors(ctx->pcm_handle, ctx->main_poll_fd, ctx->pollfd_count)) < 0) {
-		exit_error("Unable to obtain ALSA poll descriptors for audio playback: %s\n", snd_strerror(err));
+		log_error("Unable to obtain ALSA poll descriptors for audio playback: %s\n", snd_strerror(err));
+		alsaplayer_uninit(ctx);
 	}
 }
 
 void mixer_init(alsaplayer_ctx *ctx) {
-	snd_mixer_open(&ctx->mixer_handle, 0);  // mode is unused => setting 0
+	snd_mixer_open(&ctx->mixer_handle, 0);	// mode is unused => setting 0
 	snd_mixer_attach(ctx->mixer_handle, ctx->card);
 	snd_mixer_selem_register(ctx->mixer_handle, NULL, NULL);
 	snd_mixer_load(ctx->mixer_handle);
@@ -344,7 +371,6 @@ void mixer_init(alsaplayer_ctx *ctx) {
 		log_error("could not initialize mixer %s. Continuing with bogus volume values. You will not be able to control the volume\n.",
 			  ctx->mixer);
 	}
-
 }
 
 void mixer_uninit(alsaplayer_ctx *ctx) {
@@ -384,7 +410,6 @@ void adjustVolume(alsaplayer_ctx *ctx, uint8_t volume) {
 }
 
 void alsaplayer_init(alsaplayer_ctx *ctx) {
-	int pcm;
 	unsigned int tmp;
 	snd_pcm_uframes_t buffer_size;
 	int err;
@@ -402,16 +427,19 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 	int buff_size;
 
 	ctx->pcm_handle = NULL;
-	if ((pcm = snd_pcm_open(&ctx->pcm_handle, ctx->pcm.name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) {
-		log_error("ERROR: Cannot open \"%s\" PCM device. %s\n", ctx->pcm.name, snd_strerror(pcm));
+	if ((err = snd_pcm_open(&ctx->pcm_handle, ctx->pcm.name, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK)) < 0) {
+		log_error("ERROR: Cannot open \"%s\" PCM device. %s\n", ctx->pcm.name, snd_strerror(err));
 		return;
 	}
 
 	snd_pcm_hw_params_malloc(&ctx->params);
 	snd_pcm_hw_params_any(ctx->pcm_handle, ctx->params);
 
-	if ((pcm = snd_pcm_hw_params_set_access(ctx->pcm_handle, ctx->params, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0)
-		log_error("ERROR: Can't set interleaved mode. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_access(ctx->pcm_handle, ctx->params, SND_PCM_ACCESS_RW_INTERLEAVED)) < 0) {
+		log_error("ERROR: Can't set interleaved mode. %s\n", snd_strerror(err));
+		alsaplayer_init_cleanup(ctx);
+		return;
+	}
 
 	snd_pcm_format_t snd_pcm_format;
 	if (ctx->frame_size == 1)
@@ -422,17 +450,29 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 		snd_pcm_format = SND_PCM_FORMAT_S24_LE;
 	else if (ctx->frame_size == 4)
 		snd_pcm_format = SND_PCM_FORMAT_S32_LE;
-	else
-		exit_error("unsupported format: frame_size %lu\n", ctx->frame_size);
+	else {
+		log_error("unsupported format: frame_size %lu\n", ctx->frame_size);
+		alsaplayer_init_cleanup(ctx);
+		return;
+	}
 
-	if ((pcm = snd_pcm_hw_params_set_format(ctx->pcm_handle, ctx->params, snd_pcm_format)) < 0)
-		log_error("ERROR: Can't set format. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_format(ctx->pcm_handle, ctx->params, snd_pcm_format)) < 0) {
+		log_error("ERROR: Can't set format. %s\n", snd_strerror(err));
+		alsaplayer_init_cleanup(ctx);
+		return;
+	}
 
-	if ((pcm = snd_pcm_hw_params_set_channels(ctx->pcm_handle, ctx->params, ctx->channels)) < 0)
-		log_error("ERROR: Can't set channels number. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_channels(ctx->pcm_handle, ctx->params, ctx->channels)) < 0) {
+		log_error("ERROR: Can't set channels number. %s\n", snd_strerror(err));
+		alsaplayer_init_cleanup(ctx);
+		return;
+	}
 
-	if ((pcm = snd_pcm_hw_params_set_rate_near(ctx->pcm_handle, ctx->params, &ctx->rate, 0)) < 0)
-		log_error("ERROR: Can't set rate. %s\n", snd_strerror(pcm));
+	if ((err = snd_pcm_hw_params_set_rate_near(ctx->pcm_handle, ctx->params, &ctx->rate, 0)) < 0) {
+		log_error("ERROR: Can't set rate. %s\n", snd_strerror(err));
+		alsaplayer_init_cleanup(ctx);
+		return;
+	}
 
 	snd_pcm_hw_params_get_period_time_max(ctx->params, &tmp, 0);
 	if (tmp > PERIOD_TIME)
@@ -442,12 +482,9 @@ void alsaplayer_init(alsaplayer_ctx *ctx) {
 	snd_pcm_hw_params_set_period_time_near(ctx->pcm_handle, ctx->params, &tmp, 0);
 	snd_pcm_hw_params_set_buffer_time_near(ctx->pcm_handle, ctx->params, &buffer_time, 0);
 
-	if ((pcm = snd_pcm_hw_params(ctx->pcm_handle, ctx->params)) < 0) {
-		// the hardware rejected the requested format: continuing would read
-		// uninitialized period/buffer values below and misconfigure the device
-		log_error("ERROR: Can't set hardware parameters. %s\n", snd_strerror(pcm));
-		snd_pcm_close(ctx->pcm_handle);
-		ctx->pcm_handle = NULL;
+	if ((err = snd_pcm_hw_params(ctx->pcm_handle, ctx->params)) < 0) {
+		log_error("ERROR: Can't set hardware parameters. %s\n", snd_strerror(err));
+		alsaplayer_init_cleanup(ctx);
 		return;
 	}
 
@@ -506,4 +543,3 @@ bool is_alsafd(const int fd, const alsaplayer_ctx *ctx) {
 
 	return false;
 }
-

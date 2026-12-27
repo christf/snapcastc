@@ -14,7 +14,9 @@
 
 extern uint32_t nonce;
 #define REQUEST_RETRY_INTERVAL_MS 100
-#define MAX_PCM_FRAME_SIZE 4
+#define AUDIO_MAX_SAMPLE_RATE 384000
+#define AUDIO_MAX_CHANNELS 8
+#define AUDIO_MAX_FRAME_SIZE 4
 
 int receivebuffer_cmp(const void *d1, const void *d2) {
 	pcmChunk *c1 = (pcmChunk *)d1;
@@ -23,14 +25,30 @@ int receivebuffer_cmp(const void *d1, const void *d2) {
 	return chunk_cmp(c2, c1);  // we want smallest first
 }
 
-void realloc_intercom_buffer(intercom_ctx *ctx, size_t elements) {
-	log_verbose("Adjusting an initializing local buffer size to %d elements. Previous size: %d elements.\n", elements,
-		    ctx->receivebuffer ? ctx->receivebuffer->capacity : 0);
+static void clear_receivebuffer(intercom_ctx *ctx) {
+	if (!ctx->receivebuffer)
+		return;
+	pcmChunk *p;
+	while ((p = pqueue_dequeue(ctx->receivebuffer))) {
+		chunk_free_members(p);
+		free(p);
+	}
 	pqueue_delete(ctx->receivebuffer);
+	ctx->receivebuffer = NULL;
+}
+
+void realloc_intercom_buffer(intercom_ctx *ctx, size_t elements) {
+	log_verbose("Adjusting an initializing local buffer size to %zu elements. Previous size: %zu elements.\n", elements,
+		    ctx->receivebuffer ? ctx->receivebuffer->capacity : 0);
+	clear_receivebuffer(ctx);
 	ctx->receivebuffer = pqueue_new(receivebuffer_cmp, elements);
 }
 
 void realloc_intercom_buffer_when_required(intercom_ctx *ctx, int serverbufferms, size_t chunk_ms) {
+	if (chunk_ms == 0 || serverbufferms <= 0) {
+		log_error("cannot initialize receive buffer: invalid buffer_ms %d or chunk duration %zu\n", serverbufferms, chunk_ms);
+		return;
+	}
 	// should we be able to do this when retaining the content of the buffer?
 	size_t calculated_elements = serverbufferms / chunk_ms + 1;
 	if (!ctx->receivebuffer || calculated_elements != ctx->receivebuffer->capacity) {
@@ -44,9 +62,17 @@ int parse_volume(uint8_t *packet, uint8_t *volume) {
 	return packet[1];
 }
 
-void limit_missing_packets(intercom_ctx *ctx, int maxsize) {
+static void clear_missing_packets(intercom_ctx *ctx) {
+	while (VECTOR_LEN(ctx->missing_packets)) {
+		audio_packet *ap = &VECTOR_INDEX(ctx->missing_packets, 0);
+		free(ap->data);
+		VECTOR_DELETE(ctx->missing_packets, 0);
+	}
+}
+
+void limit_missing_packets(intercom_ctx *ctx, size_t maxsize) {
 	while (VECTOR_LEN(ctx->missing_packets) > maxsize) {
-		log_error("We have more missing packets (%d) registered than we can hold in our packet buffer (%d). Dropping oldest.",
+		log_error("We have more missing packets (%zu) registered than we can hold in our packet buffer (%zu). Dropping oldest.",
 			  VECTOR_LEN(ctx->missing_packets), maxsize);
 
 		audio_packet *ap = &VECTOR_INDEX(ctx->missing_packets, 0);
@@ -81,15 +107,13 @@ int assemble_hello(uint8_t *packet) {
 
 static struct gaicb *dns_req[1];
 
-
-int obtain_ip_from_getaddr(struct in6_addr *res)
-{
-		struct addrinfo *resi =  dns_req[0]->ar_result;
-		struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)resi->ai_addr;
-		memcpy(res->s6_addr, &s6->sin6_addr, sizeof(struct in6_addr));
-		freeaddrinfo(dns_req[0]->ar_result);
-		dns_req[0]->ar_result = NULL;
-		log_verbose("resolution result: %s\n", print_ip(res));
+void obtain_ip_from_getaddr(struct in6_addr *res) {
+	struct addrinfo *resi = dns_req[0]->ar_result;
+	struct sockaddr_in6 *s6 = (struct sockaddr_in6 *)resi->ai_addr;
+	memcpy(res->s6_addr, &s6->sin6_addr, sizeof(struct in6_addr));
+	freeaddrinfo(dns_req[0]->ar_result);
+	dns_req[0]->ar_result = NULL;
+	log_verbose("resolution result: %s\n", print_ip(res));
 }
 
 // true if addr is among the resolved server addresses; consumes the result list
@@ -117,46 +141,42 @@ void hello_task(void *d) {
 
 	ret = gai_error(dns_req[0]);
 	switch (ret) {
-	case EAI_INPROGRESS:
-		break;
-	case EAI_CANCELED:
-		break;
-	case 0:
-		if (!ip_in_resolution(data->recipient)) {
-			log_error("server address %s of %s is no longer resolved\n", print_ip(data->recipient), snapctx.servername);
-			intercom_uninit(ictx);
-			alsaplayer_uninit(&snapctx.alsaplayer_ctx);
-			intercom_reinit(ictx);
-			return;
-		}
+		case EAI_INPROGRESS:
+			break;
+		case EAI_CANCELED:
+			break;
+		case 0:
+			if (!ip_in_resolution(data->recipient)) {
+				log_error("server address %s of %s is no longer resolved\n", print_ip(data->recipient), snapctx.servername);
+				intercom_uninit(ictx);
+				alsaplayer_uninit(&snapctx.alsaplayer_ctx);
+				intercom_reinit(ictx);
+				return;
+			}
+			__attribute__((fallthrough));
 
-	default:
-		if (!!ret) {
-			log_error("could not resolve host %s, getaddrinfo failed: %s\n", snapctx.servername, gai_strerror(ret));
-		}
+		default:
+			if (!!ret) {
+				log_error("could not resolve host %s, getaddrinfo failed: %s\n", snapctx.servername, gai_strerror(ret));
+			}
 
-		log_verbose("starting new dns resolution attempt of %s\n", dns_req[0]->ar_name);
-		int tmp = getaddrinfo_a(GAI_NOWAIT, dns_req, 1, NULL);
-		if (tmp) {
-			log_error("getaddrinfo_a() failed: %s\n", gai_strerror(tmp));
-		}
-		break;
+			log_verbose("starting new dns resolution attempt of %s\n", dns_req[0]->ar_name);
+			int tmp = getaddrinfo_a(GAI_NOWAIT, dns_req, 1, NULL);
+			if (tmp) {
+				log_error("getaddrinfo_a() failed: %s\n", gai_strerror(tmp));
+			}
+			break;
 	}
 
 	intercom_packet_hello *hello = (intercom_packet_hello *)data->packet;
 
 	hello->hdr.nonce = get_nonce(&nonce);
 
-	int packet_len = sizeof(hello->hdr);
-
-	packet_len += assemble_hello((void *)(&data->packet[packet_len]));
-
 	intercom_send_packet_unicast(&snapctx.intercom_ctx, data->recipient, (uint8_t *)data->packet, data->packet_len, snapctx.intercom_ctx.port);
 	data->ctx->hello_task = post_task(&snapctx.taskqueue_ctx, 1, 500, hello_task, NULL, data);
 }
 
 struct timespec intercom_get_time_next_audiochunk(intercom_ctx *ctx) {
-	struct timespec ret = {};
 	pcmChunk *buf = pqueue_peek(ctx->receivebuffer);
 	return chunk_get_play_at(buf);
 }
@@ -193,13 +213,15 @@ bool intercom_peeknextaudiochunk(intercom_ctx *ctx, pcmChunk **ret) {
 }
 
 bool intercom_hello(intercom_ctx *ctx, const struct in6_addr *recipient, const int port) {
+	(void)port;
 	struct intercom_task *data = snap_alloc0(sizeof(struct intercom_task));
 
 	data->packet_len = sizeof(intercom_packet_op) + sizeof(tlv_hello);
 	data->packet = snap_alloc(data->packet_len);
 
 	log_verbose("intercom hello nonce: %lu\n", nonce);
-	assemble_header(&((intercom_packet_op *)data->packet)->hdr, CLIENT_OPERATION, &nonce, ctx->nodeid);
+	data->packet_len = assemble_header(&((intercom_packet_op *)data->packet)->hdr, CLIENT_OPERATION, &nonce, ctx->nodeid);
+	data->packet_len += assemble_hello(&data->packet[data->packet_len]);
 
 	if (recipient) {
 		data->recipient = snap_alloc_aligned(sizeof(struct in6_addr), 16);
@@ -215,10 +237,11 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 	uint8_t type, *packetpointer;
 
 	while (currentoffset < packet_len) {
+		size_t remaining = (size_t)(packet_len - currentoffset);
 		packetpointer = &((uint8_t *)packet)[currentoffset];
 		type = *packetpointer;
-		if (packet_len - currentoffset < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) ||
-		    packetpointer[1] > packet_len - currentoffset || (type == CLIENT_VOLUME && packetpointer[1] < sizeof(tlv_volume))) {
+		if (remaining < sizeof(tlv_op) || packetpointer[1] < sizeof(tlv_op) || packetpointer[1] > remaining ||
+		    (type == CLIENT_VOLUME && packetpointer[1] < sizeof(tlv_volume))) {
 			log_error("dropping malformed server operation segment at offset %d\n", currentoffset);
 			break;
 		}
@@ -227,11 +250,8 @@ bool intercom_handle_server_operation(intercom_ctx *ctx, intercom_packet_sop *pa
 			case CLIENT_STOP:
 				currentoffset += tlv_get_length(packetpointer);
 
-				while (VECTOR_LEN(snapctx.intercom_ctx.missing_packets)) {
-					VECTOR_DELETE(snapctx.intercom_ctx.missing_packets, 0);
-				}
-				pqueue_delete(ctx->receivebuffer);
-				ctx->receivebuffer = NULL;
+				clear_missing_packets(ctx);
+				clear_receivebuffer(ctx);
 				snapctx.intercom_ctx.lastreceviedseqno = 0;
 				// TODO: should we stop alsa here?
 				break;
@@ -266,11 +286,9 @@ void copy_intercom_task(struct intercom_task *old, struct intercom_task *new) {
 	if (old->recipient) {
 		new->recipient = snap_alloc_aligned(sizeof(struct in6_addr), sizeof(struct in6_addr));
 		memcpy(new->recipient, old->recipient, sizeof(struct in6_addr));
-	}
-	else {
+	} else {
 		new->recipient = NULL;
 	}
-
 
 	new->retries_left = old->retries_left;
 }
@@ -349,8 +367,11 @@ void intercom_send_request(intercom_ctx *ctx, audio_packet *mp) {
 }
 
 void remove_old_data_from_receivebuffer(intercom_ctx *ctx) {
-	struct timespec oldest_play_at;
-	struct timespec ctime;
+	struct timespec oldest_play_at = {};
+	struct timespec ctime = {};
+
+	if (!ctx->receivebuffer)
+		return;
 
 	pcmChunk *oldest = pqueue_peek(ctx->receivebuffer);
 	if (oldest) {
@@ -361,21 +382,27 @@ void remove_old_data_from_receivebuffer(intercom_ctx *ctx) {
 			pcmChunk *p = pqueue_dequeue(ctx->receivebuffer);
 			chunk_free_members(p);
 			free(p);
-			pcmChunk *oldest = pqueue_peek(ctx->receivebuffer);
+			oldest = pqueue_peek(ctx->receivebuffer);
 			oldest_play_at = chunk_get_play_at(oldest);
 		}
 	}
 	log_debug("queue size %d/%d, oldest chunk in queue to be played at %s, current time %s\n", ctx->receivebuffer->size,
-		  ctx->receivebuffer->capacity, oldest ? print_timespec(&oldest_play_at) : 0, oldest ? print_timespec(&ctime) : 0);
+		  ctx->receivebuffer->capacity, oldest ? print_timespec(&oldest_play_at) : "-", print_timespec(&ctime));
 }
 
-void intercom_put_chunk(intercom_ctx *ctx, pcmChunk *chunk) {
+bool intercom_put_chunk(intercom_ctx *ctx, pcmChunk *chunk) {
 	remove_old_data_from_receivebuffer(ctx);
 
-	pqueue_enqueue(ctx->receivebuffer, chunk);
+	if (!pqueue_enqueue(ctx->receivebuffer, chunk)) {
+		log_error("receive buffer is full: dropping chunk\n");
+		chunk_free_members(chunk);
+		free(chunk);
+		return false;
+	}
 	underrun = false;
 
 	log_debug("placed chunk in receivebuffer\n");
+	return true;
 }
 
 bool is_next_chunk(uint32_t seq) {
@@ -402,30 +429,31 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 	}
 
 	pcmChunk *chunk = snap_alloc(sizeof(pcmChunk));
-	pcmChunk *pchunk = (pcmChunk *)packetpointer;
+	pcmChunk pchunk = {};
+	memcpy(&pchunk, packetpointer, CHUNK_HEADER_SIZE);
 
-	chunk_copy_meta(chunk, pchunk);
+	chunk_copy_meta(chunk, &pchunk);
 	chunk_ntoh(chunk);
 
 	if (chunk->size > packet_len - currentoffset) {
-		log_error("dropping audio packet: chunk size %d exceeds the %d payload bytes received\n", chunk->size,
-			  packet_len - currentoffset);
+		log_error("dropping audio packet: chunk size %d exceeds the %d payload bytes received\n", chunk->size, packet_len - currentoffset);
 		free(chunk);
 		return false;
 	}
 
-	if (!chunk->samples || !chunk->channels || !chunk->frame_size || chunk->frame_size > MAX_PCM_FRAME_SIZE) {
-		log_error("dropping audio packet: unsupported format (samples: %u, channels: %d, frame size: %d)\n", chunk->samples,
-			  chunk->channels, chunk->frame_size);
+	if (chunk->codec > CODEC_FLAC || !chunk->samples || chunk->samples > AUDIO_MAX_SAMPLE_RATE || !chunk->channels ||
+	    chunk->channels > AUDIO_MAX_CHANNELS || !chunk->frame_size || chunk->frame_size > AUDIO_MAX_FRAME_SIZE) {
+		log_error("dropping audio packet with invalid chunk format: samples %u, frame_size %u, channels %u, codec %u\n", chunk->samples,
+			  chunk->frame_size, chunk->channels, chunk->codec);
 		free(chunk);
 		return false;
 	}
 
-	chunk->data = snap_alloc(chunk->size);
+	chunk->data = chunk->size ? snap_alloc(chunk->size) : NULL;
+	if (chunk->size)
+		memcpy(chunk->data, &((uint8_t *)packet)[currentoffset], chunk->size);
 
-	memcpy(chunk->data, &((uint8_t *)packet)[currentoffset], chunk->size);
-
-	size_t this_seqno = ntohl(packet->hdr.nonce);
+	uint32_t this_seqno = ntohl(packet->hdr.nonce);
 	remove_request(this_seqno);  // we received the packet all right. Let's not request it again.
 
 	log_debug("handling audio data\n");
@@ -441,6 +469,12 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 		log_error("buffer not initialized. Old size: %lu\n", ctx->receivebuffer ? ctx->receivebuffer->capacity : 0);
 		realloc_intercom_buffer_when_required(ctx, ntohs(packet->bufferms), chunk_ms);
 	}
+	if (!ctx->receivebuffer || !ctx->receivebuffer->capacity) {
+		log_error("dropping audio packet: receive buffer is not initialized\n");
+		chunk_free_members(chunk);
+		free(chunk);
+		return false;
+	}
 
 	struct timespec play_at = {
 	    .tv_sec = chunk->play_at_tv_sec,
@@ -455,29 +489,37 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 
 	if (timespec_cmp(play_at, ctime) > 0) {
 		if (!is_next_chunk(this_seqno)) {
+			if (this_seqno == ctx->lastreceviedseqno) {
+				log_debug("dropping duplicate audio chunk with seqno %u\n", this_seqno);
+				chunk_free_members(chunk);
+				free(chunk);
+				return false;
+			}
 			bool is_chunk_retransmit = this_seqno < ctx->lastreceviedseqno;
-			bool is_chunk_far_in_future = (!is_chunk_retransmit) && this_seqno - ctx->lastreceviedseqno >= ctx->receivebuffer->capacity;
+			uint32_t gap = this_seqno - ctx->lastreceviedseqno;
+			bool is_chunk_far_in_future = (!is_chunk_retransmit) && gap >= ctx->receivebuffer->capacity;
 
 			if (!is_chunk_retransmit) {
 				if (is_chunk_far_in_future) {
-					log_error("WARN: huge loss of %lu packets detected. Resetting seqno. This will be audible\n",
-						  this_seqno - ctx->lastreceviedseqno);
+					log_error("WARN: huge loss of %u packets detected. Resetting seqno. This will be audible\n", gap);
 					ctx->lastreceviedseqno = this_seqno;
 					realloc_intercom_buffer(ctx, ctx->receivebuffer->capacity);
 				} else {
 					log_error(
-					    "Packet loss for %lu packets detected: Last received audio chunk had seqno %lu, we just received %lu.\n",
-					    this_seqno - ctx->lastreceviedseqno - 1, ctx->lastreceviedseqno, this_seqno);
+					    "Packet loss for %u packets detected: Last received audio chunk had seqno %u, we just received %u.\n",
+					    gap - 1, ctx->lastreceviedseqno, this_seqno);
 
 					// TODO: place multiple TLV for request into a single packet for more efficiency
-					size_t max_requests = max(ctx->lastreceviedseqno, this_seqno - ctx->receivebuffer->capacity) + 1;
-					for (size_t i = max_requests; i < this_seqno; ++i) {
+					uint32_t oldest_needed =
+					    this_seqno > ctx->receivebuffer->capacity ? this_seqno - ctx->receivebuffer->capacity : 0;
+					uint32_t max_requests = (ctx->lastreceviedseqno > oldest_needed ? ctx->lastreceviedseqno : oldest_needed) + 1;
+					for (uint32_t i = max_requests; i < this_seqno; ++i) {
 						if (!already_requesting(ctx, i)) {
 							audio_packet ap = {.nonce = i};
 							VECTOR_ADD(snapctx.intercom_ctx.missing_packets, ap);
 							limit_missing_packets(ctx, ctx->receivebuffer->capacity);
 							intercom_send_request(ctx, &ap);
-							log_verbose("requested packet with seqno: %zu for client: %zu\n", i, ctx->nodeid);
+							log_verbose("requested packet with seqno: %u for client: %u\n", i, ctx->nodeid);
 						}
 					}
 				}
@@ -485,7 +527,8 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 		}
 
 		log_debug("storing chunk\n");
-		intercom_put_chunk(ctx, chunk);
+		if (!intercom_put_chunk(ctx, chunk))
+			return false;
 		if (this_seqno > ctx->lastreceviedseqno)
 			ctx->lastreceviedseqno = this_seqno;
 
@@ -504,7 +547,8 @@ bool intercom_handle_audio(intercom_ctx *ctx, intercom_packet_audio *packet, int
 			snapctx.alsaplayer_ctx.rate = chunk->samples;
 
 			alsaplayer_init(&snapctx.alsaplayer_ctx);
-			init_alsafd(&snapctx.alsaplayer_ctx);
+			if (snapctx.alsaplayer_ctx.initialized)
+				init_alsafd(&snapctx.alsaplayer_ctx);
 		}
 		return true;
 	} else {
@@ -548,8 +592,8 @@ void intercom_handle_packet(intercom_ctx *ctx, uint8_t *packet, ssize_t packet_l
 			intercom_handle_audio(ctx, (intercom_packet_audio *)packet, packet_len);
 
 	} else {
-		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n", hdr->version,
-			  print_ip(peer), port);
+		log_error("unknown packet with version %i received on intercom from %s port %i. Ignoring content and dropping the packet\n",
+			  hdr->version, print_ip(peer), port);
 	}
 }
 
@@ -564,7 +608,7 @@ void intercom_reinit(void *d) {
 	if (tmp) {
 		log_error("getaddrinfo_a() failed: %s\n", gai_strerror(tmp));
 	}
-	if (! gai_error(dns_req[0]))
+	if (!gai_error(dns_req[0]))
 		obtain_ip_from_getaddr(&ctx->serverip);
 	else
 		exit_error("unable to resolve server %s\n", snapctx.servername);
@@ -592,16 +636,10 @@ void intercom_uninit(intercom_ctx *ctx) {
 	close(ctx->fd);
 	ctx->lastreceviedseqno = 0;
 
-	while (pqueue_peek(ctx->receivebuffer)) {
-		pcmChunk *p = pqueue_dequeue(ctx->receivebuffer);
-		chunk_free_members(p);
-		free(p);
-	}
-
-	pqueue_delete(ctx->receivebuffer);
+	clear_receivebuffer(ctx);
+	clear_missing_packets(ctx);
 	VECTOR_FREE(ctx->missing_packets);
 	VECTOR_FREE(ctx->recent_packets);
-	ctx->receivebuffer = NULL;
 }
 
 void intercom_init(intercom_ctx *ctx) {
@@ -614,7 +652,7 @@ void intercom_init(intercom_ctx *ctx) {
 	hints.ai_socktype = SOCK_DGRAM;
 	hints.ai_flags = AI_V4MAPPED | AI_ADDRCONFIG;
 	hints.ai_protocol = 0;
-	memcpy((struct addrinfo*)dns_req[0]->ar_request, &hints, sizeof(hints));
+	memcpy((struct addrinfo *)dns_req[0]->ar_request, &hints, sizeof(hints));
 
 	intercom_reinit(ctx);
 }

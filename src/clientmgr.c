@@ -1,7 +1,6 @@
 #include "clientmgr.h"
 #include "alloc.h"
 #include "inputpipe.h"
-#include "inputpipe.h"
 #include "intercom_srv.h"
 #include "packet_types.h"
 #include "snapcast.h"
@@ -18,7 +17,7 @@
 **/
 void clientmgr_send_audio_buffer_to_client(client_t *client) {
 	stream *s = stream_find(client);
-	for (int i = 0; i < VECTOR_LEN(s->packet_buffer); ++i) {
+	for (size_t i = 0; i < VECTOR_LEN(s->packet_buffer); ++i) {
 		audio_packet *ap = &VECTOR_INDEX(s->packet_buffer, i);
 		log_verbose("sending packet %d to %s\n", ap->nonce, print_ip(&client->ip));
 		intercom_send_audio_to_client(client, ap);
@@ -64,7 +63,7 @@ client_t *new_client(client_t *ret, const uint16_t id, const struct in6_addr *ip
 	speer.sin6_family = AF_INET6;
 
 	ret->name[0] = '\0';
-	int s = getnameinfo((struct sockaddr *)&speer, 128, ret->name, NI_MAXHOST, NULL, 0, NI_NOFQDN);
+	int s = getnameinfo((struct sockaddr *)&speer, sizeof(speer), ret->name, sizeof(ret->name), NULL, 0, NI_NOFQDN);
 	if (s != 0)
 		log_error("getnameinfo: %s\n", gai_strerror(s));
 	else
@@ -79,7 +78,6 @@ client_t *new_client(client_t *ret, const uint16_t id, const struct in6_addr *ip
 
 	ret->purge_task = post_task(&snapctx.taskqueue_ctx, 5, 0, schedule_delete_client, free, data);
 
-
 	return ret;
 }
 
@@ -91,7 +89,6 @@ int client_cmp(const struct client *c1, const struct client *c2) {
 	else
 		return 0;
 }
-
 
 struct client *get_client(stream *s, const uint16_t id) {
 	client_vector *vector = &s->clients;
@@ -116,7 +113,7 @@ void delete_client_internal(stream *s, client_t *c) {
 }
 
 /** Given an id deletes a client. Safe to call if the client is not known.
-*/
+ */
 void clientmgr_delete_client(const uint16_t id) {
 	client_stream cs = find_client(id);
 
@@ -150,7 +147,7 @@ client_stream find_client(const uint16_t id) {
 	client_t *client = NULL;
 	client_stream cs = {};
 
-	for (int i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
+	for (size_t i = 0; i < VECTOR_LEN(snapctx.streams); ++i) {
 		client = get_client(&VECTOR_INDEX(snapctx.streams, i), id);
 		if (client) {
 			cs.stream = &VECTOR_INDEX(snapctx.streams, i);
@@ -167,21 +164,21 @@ bool clientmgr_refresh_client(struct client *client) {
 		return false;
 
 	client_t *existingclient = find_client(client->id).client;
+	bool port_changed = existingclient && client->port != existingclient->port;
 
 	struct timespec ctime;
 	obtainsystime(&ctime);
 
-	if (!existingclient || (existingclient && client->port != existingclient->port)) {
-		if (existingclient && client->port != existingclient->port) {
-			// assuming we are now dealing with a new client instance, removing the old records and create a new client.
-			clientmgr_delete_client(client->id);
-		}
+	if (port_changed) {
+		// assuming we are now dealing with a new client instance, removing the old records and create a new client.
+		clientmgr_delete_client(client->id);
+	}
 
+	if (!existingclient || port_changed) {
 		// create new client
 		log_verbose("clientmgr: creating client: %lu\n", client->id);
 		client_t n_client = {};
 		new_client(&n_client, client->id, &client->ip, client->port);
-
 
 		stream *s = &VECTOR_INDEX(snapctx.streams, 0);
 
@@ -215,8 +212,7 @@ bool clientmgr_refresh_client(struct client *client) {
 		clientmgr_client_refreshvolume(existingclient, existingclient->volume_percent);
 	}
 
-
 	return true;
 }
 
-void clientmgr_init() {}
+void clientmgr_init(void) {}

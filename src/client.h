@@ -15,9 +15,9 @@ typedef struct client {
 	int group;		   // TODO: implement status
 	bool connected;		   // TODO implement
 	struct timespec lastseen;  // TODO implement
-	char version[10];	  // TODO implement
+	char version[10];	   // TODO implement
 	uint8_t protoversion;
-	uint8_t mac[6];  // TODO implement
+	uint8_t mac[6];	 // TODO implement
 
 	uint32_t latency;
 
@@ -28,4 +28,3 @@ typedef struct client {
 } client_t;
 
 typedef VECTOR(struct client) client_vector;
-

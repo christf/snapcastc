@@ -3,6 +3,8 @@
 #include "snapcast.h"
 #include "syscallwrappers.h"
 
+#include <errno.h>
+#include <stdlib.h>
 #include <time.h>
 
 #include <arpa/inet.h>
@@ -20,6 +22,16 @@ int max(const int a, const int b) {
 	return b;
 }
 
+bool parse_long(const char *str, long *out) {
+	char *end = NULL;
+	errno = 0;
+	long value = strtol(str, &end, 10);
+	if (errno || end == str || *end != '\0')
+		return false;
+	*out = value;
+	return true;
+}
+
 /* print a human-readable representation of an in6_addr struct to string buffer which can then be printed to wherever
 ** ** */
 const char *print_ip(const struct in6_addr *addr) {
@@ -28,7 +40,7 @@ const char *print_ip(const struct in6_addr *addr) {
 }
 
 /** print a timespec
-*/
+ */
 const char *print_timespec(const struct timespec *t) {
 	str_bufferoffset = (str_bufferoffset + 1) % STRBUFELEMENTS;
 	snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "%lu.%09lu", t->tv_sec, t->tv_nsec);
@@ -83,7 +95,7 @@ void add_fd(int efd, int fd, uint32_t events) {
 }
 
 void del_fd(int efd, int fd) {
-	if (epoll_ctl(efd, EPOLL_CTL_DEL, fd, NULL)  == -1)
+	if (epoll_ctl(efd, EPOLL_CTL_DEL, fd, NULL) == -1)
 		exit_errno("error on del_fd %d on efd %d, epoll_ctl(DEL)", fd, efd);
 }
 
@@ -99,6 +111,8 @@ const char *print_codec(int codec) {
 		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "pcm");
 	else if (codec == OPUS)
 		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "opus");
+	else if (codec == FLAC)
+		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "flac");
 	else
 		snprintf(strbuffer[str_bufferoffset], INET6_ADDRSTRLEN, "unknown");
 	return strbuffer[str_bufferoffset];
