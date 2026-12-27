@@ -144,6 +144,7 @@ void taskqueue_run(taskqueue_ctx *ctx) {
 	if (ctx->queue == NULL)
 		return;
 
+	// cppcheck-suppress knownConditionTrueFalse
 	while (ctx->queue && timespec_cmp(ctx->queue->due, now) <= 0) {
 		taskqueue_t *task = ctx->queue;
 		log_debug("The time is now: %s, running task that was due at %s\n", print_timespec(&now), print_timespec(&task->due));
