@@ -30,9 +30,13 @@ static pcmChunk opus_empty_chunk(const pcmChunk *chunk) {
 }
 
 static void substitute_silence(pcmChunk *chunk) {
+	if (!chunk)
+		return;
 	free(chunk->data);
 	pcmChunk empty = {
-	    .samples = chunk->samples, .channels = chunk->channels, .frame_size = chunk->frame_size,
+	    .samples = chunk->samples,
+	    .channels = chunk->channels,
+	    .frame_size = chunk->frame_size,
 	};
 	get_emptychunk(&empty, 5);
 
