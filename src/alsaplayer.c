@@ -16,6 +16,11 @@
 
 #define PERIOD_TIME 30000
 #define NEAR_MS 1
+// The rubberband path never settles within NEAR_MS, so the proportional speed loop updates
+// every chunk and amplifies the stretcher's latency/block-quantization jitter into rate wobble
+// (audible pulsing). While the displayed write-timing error stays inside this band the last
+// applied ratio is held; chunks still pass through the stretcher to keep the stream continuous.
+#define RUBBERBAND_HOLD_MS 15.0
 
 // The stretcher is stateful: it is created on first use and kept until uninit, so the time ratio can be
 // changed per chunk without resetting the phase. Input and output are interleaved 16-bit, as everywhere
@@ -115,13 +120,28 @@ void adjust_speed_simple(pcmChunk *chunk, double factor) {
 	}
 }
 
-void adjust_speed(pcmChunk *chunk, const struct timespec starting_playback) {
+void adjust_speed(pcmChunk *chunk, const struct timespec starting_playback, const timediff *displayed) {
 	double factor = 1;
-	struct timespec nextchunk_playat = intercom_get_time_next_audiochunk(&snapctx.intercom_ctx);
-	struct timespec chunk_play_end = timeAddMs(&starting_playback, chunk_getduration_ms(chunk));
-	timediff tdiff = timeSub(&chunk_play_end, &nextchunk_playat);
-
-	factor = (1 - (tdiff.sign * ((tdiff.time.tv_sec * 100.0 + (double)tdiff.time.tv_nsec / 100000L) / chunk_getduration_ms(chunk) / 10)));
+	if (snapctx.alsaplayer_ctx.use_rubberband) {
+		// Control from the caller's displayed tdiff (write-ready vs next chunk's play_at): the
+		// internal tdiff re-fetches nextchunk_playat and adds the chunk duration, so it carries
+		// the stretcher's latency/block-quantization jitter, which the proportional loop
+		// amplifies into rate wobble (audible pulsing). Inside the hold band keep the last ratio
+		// so steady-state jitter cannot modulate playback rate; outside it, correct gently from
+		// the displayed error. NOTE: true milliseconds here (the soxr formula works in deciseconds).
+		double shown_ms = displayed->sign * (displayed->time.tv_sec * 1000.0 + (double)displayed->time.tv_nsec / 1000000.0);
+		if (fabs(shown_ms) < RUBBERBAND_HOLD_MS && snapctx.alsaplayer_ctx.last_rubber_factor > 0)
+			factor = snapctx.alsaplayer_ctx.last_rubber_factor;
+		else {
+			factor = 1 - shown_ms / (chunk_getduration_ms(chunk) * 10.0);
+			snapctx.alsaplayer_ctx.last_rubber_factor = factor;
+		}
+	} else {
+		struct timespec nextchunk_playat = intercom_get_time_next_audiochunk(&snapctx.intercom_ctx);
+		struct timespec chunk_play_end = timeAddMs(&starting_playback, chunk_getduration_ms(chunk));
+		timediff tdiff = timeSub(&chunk_play_end, &nextchunk_playat);
+		factor = (1 - (tdiff.sign * ((tdiff.time.tv_sec * 100.0 + (double)tdiff.time.tv_nsec / 100000L) / chunk_getduration_ms(chunk) / 10)));
+	}
 	if (factor > 2)
 		factor = 2;
 	if (factor < 0.5)
@@ -200,7 +220,7 @@ int getchunk(pcmChunk *p, size_t delay_frames) {
 			// rubberband must see every chunk: bypassing near chunks would splice the raw
 			// input timeline onto the stretcher's latency-offset one, and the phase jump clicks
 			if (!is_near || snapctx.alsaplayer_ctx.use_rubberband)
-				adjust_speed(p, ts_alsa_ready);
+				adjust_speed(p, ts_alsa_ready, &tdiff);
 		}
 	} else {
 		int sleep_ms = NOT_EVEN_CLOSE_MS;
@@ -341,6 +361,7 @@ void alsaplayer_uninit(alsaplayer_ctx *ctx) {
 		rubberband_delete(ctx->rbs);
 		ctx->rbs = NULL;
 	}
+	ctx->last_rubber_factor = 0;
 	if (!ctx->initialized) {
 		snd_config_update_free_global();
 		return;

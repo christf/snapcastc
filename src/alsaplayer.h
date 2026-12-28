@@ -76,6 +76,7 @@ typedef struct {
 	bool is_softvol;
 	bool use_rubberband;
 	RubberBandState rbs;
+	double last_rubber_factor;
 	uint8_t softvol_level;
 	size_t empty_chunks_in_row;
 	taskqueue_t *close_task;
