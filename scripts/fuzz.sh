@@ -16,16 +16,17 @@ if [ "${FUZZ_MSAN:-0}" = "1" ]; then
 fi
 
 cmake -S "$ROOT" -B "$BUILD" -DWITH_FUZZING=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo $CMAKE_EXTRA
-cmake --build "$BUILD" --target fuzz-client fuzz-server fuzz-codec -j"$(nproc)"
+cmake --build "$BUILD" --target fuzz-client fuzz-server fuzz-codec fuzz-control -j"$(nproc)"
 
 SEED_DIR=${FUZZ_SEED_DIR:-"$BUILD/seeds"}
 python3 "$ROOT/scripts/gen_fuzz_seeds.py" "$SEED_DIR"
 
-mkdir -p "$BUILD/artifacts-client" "$BUILD/artifacts-server" "$BUILD/artifacts-codec" \
-	"$BUILD/corpus-client" "$BUILD/corpus-server" "$BUILD/corpus-codec"
+mkdir -p "$BUILD/artifacts-client" "$BUILD/artifacts-server" "$BUILD/artifacts-codec" "$BUILD/artifacts-control" \
+	"$BUILD/corpus-client" "$BUILD/corpus-server" "$BUILD/corpus-codec" "$BUILD/corpus-control"
 cp -n "$SEED_DIR"/client/* "$BUILD/corpus-client/"
 cp -n "$SEED_DIR"/server/* "$BUILD/corpus-server/"
 cp -n "$SEED_DIR"/codec/* "$BUILD/corpus-codec/"
+cp -n "$SEED_DIR"/control/* "$BUILD/corpus-control/"
 
 set -- -max_total_time="$SECONDS" -max_len="$MAX_LEN" -dict="$DICT" -close_fd_mask=3
 if [ "$JOBS" -gt 0 ]; then
@@ -47,4 +48,9 @@ fi
 if [ "$TARGET" = "codec" ] || [ "$TARGET" = "all" ]; then
 	# shellcheck disable=SC2086
 	"$BUILD/fuzz/fuzz-codec" "$@" -artifact_prefix="$BUILD/artifacts-codec/" "$BUILD/corpus-codec"
+fi
+
+if [ "$TARGET" = "control" ] || [ "$TARGET" = "all" ]; then
+	# shellcheck disable=SC2086
+	"$BUILD/fuzz/fuzz-control" "$@" -artifact_prefix="$BUILD/artifacts-control/" "$BUILD/corpus-control"
 fi

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import json
 import os
 import struct
 import sys
@@ -67,14 +68,48 @@ def codec_seeds():
     }
 
 
+def control_seeds():
+    def rpc(method, params=None, id=1, version="2.0"):
+        obj = {"jsonrpc": version, "id": id, "method": method}
+        if params is not None:
+            obj["params"] = params
+        return (json.dumps(obj) + "\n").encode()
+
+    return {
+        "getrpcversion": rpc("Server.GetRPCVersion"),
+        "getstatus": rpc("Server.GetStatus", {}),
+        "setvolume_percent": rpc("Client.SetVolume", {"id": 42, "volume": {"percent": 50}}),
+        "setvolume_mute": rpc("Client.SetVolume", {"id": 42, "volume": {"muted": True}}),
+        "setvolume_unmute": rpc("Client.SetVolume", {"id": 42, "volume": {"muted": False}}),
+        "setvolume_huge": rpc("Client.SetVolume", {"id": 42, "volume": {"percent": 2**63 - 1}}),
+        "setvolume_negative": rpc("Client.SetVolume", {"id": 42, "volume": {"percent": -5}}),
+        "setvolume_badjson": rpc("Client.SetVolume", {"id": 42, "volume": {"percent": None}}),
+        "setstream_known": rpc("Client.SetStream", {"id": 42, "stream_id": "default"}),
+        "setstream_unknown_client": rpc("Client.SetStream", {"id": 99, "stream_id": "default"}),
+        "setstream_unknown_stream": rpc("Client.SetStream", {"id": 42, "stream_id": "nope"}),
+        "params_array": rpc("Server.GetStatus", [1, 2]),
+        "params_null": rpc("Server.GetStatus", None),
+        "wrong_version": rpc("Server.GetStatus", {}, version="1.0"),
+        "no_method": b'{"jsonrpc":"2.0","id":10}\n',
+        "method_number": b'{"jsonrpc":"2.0","id":11,"method":42}\n',
+        "empty_object": b"{}\n",
+        "garbage": b"not json at all\n",
+        "no_trailing_newline": b'{"jsonrpc":"2.0","id":12,"method":"Server.GetRPCVersion"}',
+        "crlf": b'{"jsonrpc":"2.0","id":13,"method":"Server.GetRPCVersion"}\r\n',
+        "two_lines": rpc("Server.GetRPCVersion", id=1) + rpc("Server.GetStatus", {}, id=2),
+        "long_method": b'{"jsonrpc":"2.0","id":14,"method":"' + b"A" * 2000 + b'"}\n',
+        "empty": b"",
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Generate deterministic fuzz seeds into a build directory")
     parser.add_argument("out_dir", help="directory to write seed_<name> files into")
-    parser.add_argument("targets", nargs="*", choices=("client", "server", "codec"))
+    parser.add_argument("targets", nargs="*", choices=("client", "server", "codec", "control"))
     args = parser.parse_args()
 
-    targets = args.targets or ["client", "server", "codec"]
-    generators = {"client": seeds, "server": seeds, "codec": codec_seeds}
+    targets = args.targets or ["client", "server", "codec", "control"]
+    generators = {"client": seeds, "server": seeds, "codec": codec_seeds, "control": control_seeds}
     for target in targets:
         directory = os.path.join(args.out_dir, target)
         os.makedirs(directory, exist_ok=True)
