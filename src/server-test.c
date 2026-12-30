@@ -449,6 +449,31 @@ int codec_boundary_and_jsonrpc(void) {
 	return 0;
 }
 
+// the control port is unauthenticated; parameter.value is a union, so the
+// handlers must only read the member matching parameter.type
+int control_protocol_param_types(void) {
+	const char *lines[] = {
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetVolume\",\"params\":{\"volume\":false}}",
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetVolume\",\"params\":{\"volume\":42}}",
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetVolume\",\"params\":{\"volume\":[1,2]}}",
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetStream\",\"params\":{\"stream_id\":42}}",
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetStream\",\"params\":{\"id\":\"forty-two\",\"stream_id\":\"default\"}}",
+	};
+	int sv[2];
+	_assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+	for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+		socketclient sc = {.fd = sv[0]};
+		memcpy(sc.line, lines[i], strlen(lines[i]) + 1);
+		_assert(handle_line(&sc) >= 0);
+		char drain[256];
+		while (recv(sv[1], drain, sizeof(drain), MSG_DONTWAIT) > 0)
+			;
+	}
+	close(sv[0]);
+	close(sv[1]);
+	return 0;
+}
+
 int all_tests(void) {
 	_verify(test_vector_init);
 	_verify(parse_streaminfo);
@@ -461,6 +486,7 @@ int all_tests(void) {
 	_verify(flac_malformed_payload);
 	_verify(flac_streaminfo_mismatch);
 	_verify(codec_boundary_and_jsonrpc);
+	_verify(control_protocol_param_types);
 	return 0;
 }
 
