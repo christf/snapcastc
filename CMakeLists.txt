@@ -53,7 +53,9 @@ endif (WITH_STRICT_WARNINGS)
 if (WITH_HARDENING AND NOT WITH_ASAN AND NOT WITH_MSAN AND NOT WITH_FUZZING)
 	add_compile_options(-fstack-protector-strong -fstack-clash-protection -fPIE)
 	add_link_options(-pie -Wl,-z,relro,-z,now,-z,noexecstack)
-	if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+	# dpkg-buildflags (deb builds) inject -D_FORTIFY_SOURCE via CFLAGS; a second
+	# definition is a redefinition error under -Werror
+	if (NOT CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT CMAKE_C_FLAGS MATCHES "_FORTIFY_SOURCE")
 		add_compile_definitions(_FORTIFY_SOURCE=3)
 	endif ()
 endif (WITH_HARDENING AND NOT WITH_ASAN AND NOT WITH_MSAN AND NOT WITH_FUZZING)
