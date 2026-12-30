@@ -252,6 +252,7 @@ int audio_chunk_with_zero_duration_is_dropped(void) {
 	intercom_handle_packet(&ctx, packet, len, &peer, 1780);
 	_assert(ctx.receivebuffer->size == 1);
 
+	clear_receivebuffer(&ctx);
 	VECTOR_FREE(ctx.recent_packets);
 	VECTOR_FREE(ctx.missing_packets);
 	return 0;
