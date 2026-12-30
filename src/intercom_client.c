@@ -25,7 +25,7 @@ int receivebuffer_cmp(const void *d1, const void *d2) {
 	return chunk_cmp(c2, c1);  // we want smallest first
 }
 
-static void clear_receivebuffer(intercom_ctx *ctx) {
+void clear_receivebuffer(intercom_ctx *ctx) {
 	if (!ctx->receivebuffer)
 		return;
 	pcmChunk *p;
