@@ -450,7 +450,8 @@ int codec_boundary_and_jsonrpc(void) {
 }
 
 // the control port is unauthenticated; parameter.value is a union, so the
-// handlers must only read the member matching parameter.type
+// handlers must only read the member matching parameter.type, and must match
+// parameter names exactly instead of by prefix
 int control_protocol_param_types(void) {
 	const char *lines[] = {
 	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetVolume\",\"params\":{\"volume\":false}}",
@@ -458,6 +459,8 @@ int control_protocol_param_types(void) {
 	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetVolume\",\"params\":{\"volume\":[1,2]}}",
 	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetStream\",\"params\":{\"stream_id\":42}}",
 	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetStream\",\"params\":{\"id\":\"forty-two\",\"stream_id\":\"default\"}}",
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetStream\",\"params\":{\"idx\":42,\"stream_id\":\"default\"}}",
+	    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"Client.SetVolume\",\"params\":{\"volumex\":{\"volume\":50}}}",
 	};
 	int sv[2];
 	_assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);

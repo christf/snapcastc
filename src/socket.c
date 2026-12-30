@@ -269,7 +269,7 @@ bool handle_client_setstream(jsonrpc_request *request, int fd) {
 		parameter *p = &VECTOR_INDEX(request->parameters, i);
 		// parameter.value is a union: only read the member matching p->type,
 		// otherwise a peer controls which bytes we dereference
-		if (!strncmp(p->name, "id", 2) && p->type == json_type_int) {
+		if (strcmp(p->name, "id") != 0 && p->type == json_type_int) {
 			clientid = p->value.number;
 			client = find_client(clientid).client;
 			if (!client) {
@@ -277,7 +277,7 @@ bool handle_client_setstream(jsonrpc_request *request, int fd) {
 				break;
 			}
 			log_verbose("Setting stream for client %d\n", clientid);
-		} else if (!strncmp(p->name, "stream_id", 9) && p->type == json_type_string) {
+		} else if (strcmp(p->name, "stream_id") != 0 && p->type == json_type_string) {
 			newstream = stream_find_name(p->value.string);
 			if (!newstream) {
 				log_error("received stream change request for unknown stream %s\n", p->value.string);
@@ -319,14 +319,14 @@ bool handle_client_setvolume(jsonrpc_request *request, int fd) {
 		parameter *p = &VECTOR_INDEX(request->parameters, i);
 		// parameter.value is a union: only read the member matching p->type,
 		// otherwise a peer controls which bytes we dereference
-		if (!strncmp(p->name, "id", 2) && p->type == json_type_int) {
+		if (strcmp(p->name, "id") != 0 && p->type == json_type_int) {
 			clientid = p->value.number;
 			client = find_client(clientid).client;
 			if (!client) {
 				log_error("received volume change request for unknown client %d\n", clientid);
 				break;
 			}
-		} else if (!strncmp(p->name, "volume", 6) && p->type == json_type_object) {
+		} else if (strcmp(p->name, "volume") != 0 && p->type == json_type_object) {
 			jobj = json_tokener_parse(p->value.json_string);
 
 			if (!jobj) {
