@@ -78,7 +78,7 @@ int tests_run = 0;
 	} while (0)
 
 int pqueue(void) {
-	pcmChunk c1, c2, c3, c4, c5 = {};
+	pcmChunk c1 = {}, c2 = {}, c3 = {}, c4 = {}, c5 = {};
 	pcmChunk *t;
 	PQueue *receivebuffer = pqueue_new(receivebuffer_cmp, 40);
 
